@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SkyPal</string>
+    <string name="acc_label">SkyPal screen control</string>
+    <string name="acc_desc">Lets SkyPal read the text on your screen and tap items for you when you ask. It only acts when you give a command in the app.</string>
+</resources>
