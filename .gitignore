@@ -1,0 +1,17 @@
+# Build output
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+
+# Signing keys and passwords (never commit these)
+android/keystore.properties
+android/signing/
+
+# Built APKs (download them from the download page)
+*.apk
+
+# IDE files
+*.iml
+.idea/
+.DS_Store
