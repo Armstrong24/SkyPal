@@ -11,12 +11,12 @@ if (hasKeystore) {
 
 android {
     namespace 'com.skydive.mini'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.skydive.mini"
         minSdk 26
-        targetSdk 34
+        targetSdk 36
         versionCode 10
         versionName "1.9"
     }
