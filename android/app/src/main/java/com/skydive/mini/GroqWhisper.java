@@ -47,8 +47,10 @@ public final class GroqWhisper {
             conn = (HttpURLConnection) new URL(URL_TEXT).openConnection();
             conn.setRequestMethod("POST");
             conn.setDoOutput(true);
-            conn.setConnectTimeout(15000);
-            conn.setReadTimeout(45000);
+            // Short timeouts: a slow network must not freeze the bot. On error the caller
+            // uses the offline words, which are ready at the same time.
+            conn.setConnectTimeout(2500);
+            conn.setReadTimeout(6000);
             conn.setRequestProperty("Authorization", "Bearer " + key);
             String boundary = "----SkyPalBoundary" + System.currentTimeMillis();
             conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);

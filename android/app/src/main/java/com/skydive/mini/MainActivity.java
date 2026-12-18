@@ -3,6 +3,9 @@ package com.skydive.mini;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -22,6 +25,7 @@ import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.Locale;
 
@@ -47,7 +51,6 @@ public class MainActivity extends Activity {
     private boolean startAfterPermission = false;
     private boolean pendingOverlayStart = false;
     private boolean pendingAudioForOverlay = false;
-    private long lastArmAt = 0L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -84,7 +87,7 @@ public class MainActivity extends Activity {
 
         initTts();
 
-        addBubble("Hi, I am SkyPal. Say \"Hey SkyPal\" to start talking right away. The floating bot turns on by itself when you open the app. It stays at the top of your screen when you open other apps. You can also tap the bot to talk. Try: \"Navigate to Connaught Place\", \"Message Alex on WhatsApp saying I am late\", or \"Play cats on YouTube\".", false);
+        addBubble("Hi, I am SkyPal. Tap the big bot face to turn on the floating bot. Say \"Hey SkyPal\" to start talking right away. The floating bot stays at the top of your screen when you open other apps. You can also tap the floating bot to talk. Tap an earlier message you sent to copy it. Hold it to put it back in the box. Try: \"Navigate to Connaught Place\", \"Message Alex on WhatsApp saying I am late\", or \"Play cats on YouTube\".", false);
         if (prefs.apiKey().isEmpty()) {
             addBubble("Phone actions work now with no key. For questions, open Settings and paste a free Groq, Gemini, or OpenRouter key.", false);
         }
@@ -109,31 +112,6 @@ public class MainActivity extends Activity {
         if (pendingOverlayStart && Settings.canDrawOverlays(this)) {
             pendingOverlayStart = false;
             startFloatingMic();
-        }
-        maybeArmWake();
-    }
-
-    /** Turns on the floating bot in wake-word mode as soon as the app is open and allowed. */
-    private void maybeArmWake() {
-        if (prefs == null || !prefs.wakeWordEnabled() || OverlayService.isRunning()) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        if (now - lastArmAt < 2500) {
-            return;
-        }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            return;
-        }
-        if (!Settings.canDrawOverlays(this)) {
-            return;
-        }
-        lastArmAt = now;
-        try {
-            Intent si = new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_ARM);
-            startForegroundService(si);
-            setStatus("Floating bot is on. Say \"Hey SkyPal\" to talk, or tap the bot.");
-        } catch (Exception ignore) {
         }
     }
 
@@ -392,6 +370,32 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(isUser ? dp(34) : 0, dp(4), isUser ? 0 : dp(34), dp(6));
         tv.setLayoutParams(lp);
+        if (isUser) {
+            // Tap = copy the command. Hold = put it back in the box to edit and send.
+            tv.setOnClickListener(v -> {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("SkyPal command", text));
+                    Toast.makeText(this, "Copied. Hold the message to put it in the box.", Toast.LENGTH_SHORT).show();
+                    setStatus("Copied earlier message. Hold it to put it in the box.");
+                }
+            });
+            tv.setOnLongClickListener(v -> {
+                input.setText(text);
+                input.setSelection(input.getText().length());
+                input.requestFocus();
+                try {
+                    android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                            getSystemService(INPUT_METHOD_SERVICE);
+                    if (imm != null) {
+                        imm.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                    }
+                } catch (Exception ignore) {
+                }
+                setStatus("Earlier message is in the box. Edit it and tap send.");
+                return true;
+            });
+        }
         transcript.addView(tv);
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }

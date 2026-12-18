@@ -597,7 +597,7 @@ public final class OfflineStt {
                         preRoll.clear();
                         decodeReady(recog, stream);
                         String text = resultText(recog, stream);
-                        if (!useCloud && !wakeMode && !text.isEmpty()) {
+                        if (!wakeMode && !text.isEmpty()) {
                             lastPartialText = text;
                             lastPartialAt = now;
                             emitPartial(l, text);
@@ -611,7 +611,7 @@ public final class OfflineStt {
                 appendPcm(uttPcm, samples);
                 decodeReady(recog, stream);
                 String text = resultText(recog, stream);
-                if (!useCloud && !wakeMode && !text.isEmpty() && !text.equals(lastPartialText)
+                if (!wakeMode && !text.isEmpty() && !text.equals(lastPartialText)
                         && (now - lastPartialAt) >= PARTIAL_MIN_MS) {
                     lastPartialText = text;
                     lastPartialAt = now;
@@ -626,19 +626,14 @@ public final class OfflineStt {
                     stream.acceptWaveform(tail, SAMPLE_RATE);
                     decodeReady(recog, stream);
                     String finalText = resultText(recog, stream);
-                    if (useCloud) {
-                        String cloudText = GroqWhisper.transcribe(uttPcm.toByteArray(), cloudKey,
-                                prefs.voiceLang());
-                        if (cloudText != null && !cloudText.isEmpty()) {
-                            finalText = cloudText;
-                        }
-                    }
+                    byte[] pcmBytes = uttPcm.toByteArray();
                     uttPcm.reset();
                     inUtterance = false;
                     lastPartialText = "";
                     recog.reset(stream);
                     preRoll.clear();
                     if (wakeMode) {
+                        // Wake word stays on the phone: no cloud wait, so the bot wakes at once.
                         String wakeCmd = finalText.isEmpty() ? null : extractWakeCommand(finalText);
                         if (wakeCmd == null) {
                             // Not the wake phrase. Keep listening for it.
@@ -654,9 +649,34 @@ public final class OfflineStt {
                             lastPartialText = "";
                             continue;
                         }
+                        // The user said the wake word and the command together. Wake is already done.
+                        // Use the cloud only to get the command words right for strong accents.
+                        String cmd = wakeCmd;
+                        if (useCloud) {
+                            String cloudText = GroqWhisper.transcribe(pcmBytes, cloudKey, prefs.voiceLang());
+                            if (cloudText != null && !cloudText.isEmpty()) {
+                                String cloudCmd = extractWakeCommand(cloudText);
+                                if (cloudCmd != null && !cloudCmd.isEmpty()) {
+                                    cmd = cloudCmd;
+                                } else if (cloudCmd == null) {
+                                    cmd = cloudText;
+                                }
+                            }
+                        }
                         finalEmitted = true;
-                        emitFinal(l, wakeCmd);
+                        emitFinal(l, cmd);
                         break;
+                    }
+                    if (useCloud) {
+                        // Show the offline words now, so the user sees text at once.
+                        // Then replace them with the cloud words, which are better for accents.
+                        if (!finalText.isEmpty()) {
+                            emitPartial(l, finalText);
+                        }
+                        String cloudText = GroqWhisper.transcribe(pcmBytes, cloudKey, prefs.voiceLang());
+                        if (cloudText != null && !cloudText.isEmpty()) {
+                            finalText = cloudText;
+                        }
                     }
                     if (!finalText.isEmpty()) {
                         finalEmitted = true;
