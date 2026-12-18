@@ -50,6 +50,15 @@ public class Prefs {
         return sp.getBoolean("tts", true);
     }
 
+    /** True when the floating bot listens for "Hey SkyPal" while it is on. */
+    public boolean wakeWordEnabled() {
+        return sp.getBoolean("wake_word", true);
+    }
+
+    public void saveWakeWord(boolean on) {
+        sp.edit().putBoolean("wake_word", on).apply();
+    }
+
     public float ttsRate() {
         return sp.getFloat("tts_rate", 1.0f);
     }

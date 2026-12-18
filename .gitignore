@@ -8,8 +8,12 @@ android/local.properties
 android/keystore.properties
 android/signing/
 
-# Built APKs (download them from the download page)
+# Built APKs and bundles (download them from the download page)
 *.apk
+*.aab
+
+# Offline speech model files (download steps are in README.md)
+android/app/src/main/assets/
 
 # IDE files
 *.iml
