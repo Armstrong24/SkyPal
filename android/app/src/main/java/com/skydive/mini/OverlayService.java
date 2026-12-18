@@ -10,6 +10,8 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -38,6 +40,7 @@ import java.util.Locale;
 public class OverlayService extends Service {
 
     public static final String ACTION_START = "com.skydive.mini.START_FLOATING";
+    public static final String ACTION_ARM = "com.skydive.mini.ARM_WAKE";
     public static final String ACTION_STOP = "com.skydive.mini.STOP_FLOATING";
 
     private static final String CHANNEL_ID = "skydive_floating";
@@ -62,6 +65,7 @@ public class OverlayService extends Service {
     private TextView pill;
 
     private final Handler main = new Handler(Looper.getMainLooper());
+    private ToneGenerator tones;
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private boolean listening = false;
@@ -96,6 +100,11 @@ public class OverlayService extends Service {
         startInForeground();
         showBubble();
         initTts();
+        try {
+            tones = new ToneGenerator(AudioManager.STREAM_MUSIC, 55);
+        } catch (Exception ignore) {
+            tones = null;
+        }
     }
 
     @Override
@@ -105,7 +114,18 @@ public class OverlayService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        // Start (or re-start) listening when the app asked for it.
+        if (ACTION_ARM.equals(action) || action == null) {
+            // Wake-word mode: keep the microphone ready and wait for "Hey SkyPal".
+            if (hidden) {
+                restoreFloatingQuiet();
+            }
+            if (action != null) {
+                showPill("Say \"Hey SkyPal\" to talk.", 3000);
+            }
+            resumeWakeSoon();
+            return START_STICKY;
+        }
+        // ACTION_START: the user tapped the big mic. Listen for one command now.
         main.postDelayed(() -> {
             if (!busy && !listening && !transcribing) {
                 if (hidden) {
@@ -114,7 +134,7 @@ public class OverlayService extends Service {
                 startListening();
             }
         }, 350);
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
 
     @Override
@@ -124,6 +144,13 @@ public class OverlayService extends Service {
         }
         main.removeCallbacksAndMessages(null);
         stopListeningQuiet();
+        if (tones != null) {
+            try {
+                tones.release();
+            } catch (Exception ignore) {
+            }
+            tones = null;
+        }
         if (offlineStt != null) {
             offlineStt.cancel();
             offlineStt.release();
@@ -432,7 +459,7 @@ public class OverlayService extends Service {
         fabDot = null;
     }
 
-    private void restoreFloating() {
+    private void restoreFloatingQuiet() {
         removeFabDot();
         hidden = false;
         if (params != null) {
@@ -447,6 +474,10 @@ public class OverlayService extends Service {
                 }
             }
         }
+    }
+
+    private void restoreFloating() {
+        restoreFloatingQuiet();
         showPill("SkyPal is back. Tap the bot or say \"Hey SkyPal\".", 1600);
         resumeWakeSoon();
     }
@@ -498,7 +529,7 @@ public class OverlayService extends Service {
     }
 
     private void maybeStartWake() {
-        if (hidden || busy || listening || transcribing || wakeActive) {
+        if (busy || listening || transcribing || wakeActive) {
             return;
         }
         if (prefs == null || !prefs.wakeWordEnabled()) {
@@ -526,6 +557,11 @@ public class OverlayService extends Service {
         public void onWake(String command) {
             wakeActive = false;
             listening = true;
+            beep(ToneGenerator.TONE_PROP_BEEP);
+            if (hidden) {
+                restoreFloatingQuiet();
+            }
+            stopTts();
             setBubbleListening(true);
             if (command == null || command.trim().isEmpty()) {
                 showPill("Listening…", 0);
@@ -635,6 +671,7 @@ public class OverlayService extends Service {
             busy = false;
             bubble.setAlpha(1f);
             updateControls();
+            beep(ToneGenerator.TONE_PROP_BEEP2);
             speak(reply);
             showPill(reply, 6000);
             resumeWakeSoon();
@@ -674,6 +711,17 @@ public class OverlayService extends Service {
                 tts.stop();
             } catch (Exception ignore) {
             }
+        }
+    }
+
+    /** Short soft tone, like MuseDive's cue tones: one on wake, a different one when the task ends. */
+    private void beep(int type) {
+        if (tones == null) {
+            return;
+        }
+        try {
+            tones.startTone(type, 120);
+        } catch (Exception ignore) {
         }
     }
 

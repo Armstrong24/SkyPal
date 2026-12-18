@@ -46,6 +46,23 @@ public class Prefs {
         sp.edit().putString("stt_api_key", key == null ? "" : key.trim()).apply();
     }
 
+    /**
+     * Key for Groq Whisper speech input. Uses the separate speech key first, then the
+     * main Groq AI key when the provider is Groq. Empty means use the offline model.
+     */
+    public String speechApiKey() {
+        String k = LlmClient.cleanKey(sttApiKey());
+        if (!k.isEmpty()) {
+            return k;
+        }
+        String key = LlmClient.cleanKey(apiKey());
+        String base = baseUrl() == null ? "" : baseUrl().toLowerCase(java.util.Locale.ROOT);
+        if (!key.isEmpty() && (key.startsWith("gsk_") || base.contains("groq.com"))) {
+            return key;
+        }
+        return "";
+    }
+
     public boolean ttsEnabled() {
         return sp.getBoolean("tts", true);
     }

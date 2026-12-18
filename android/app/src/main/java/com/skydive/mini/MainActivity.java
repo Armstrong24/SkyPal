@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     private boolean startAfterPermission = false;
     private boolean pendingOverlayStart = false;
     private boolean pendingAudioForOverlay = false;
+    private long lastArmAt = 0L;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -83,7 +84,7 @@ public class MainActivity extends Activity {
 
         initTts();
 
-        addBubble("Hi, I am SkyPal. Tap the bot to turn on the floating bot. It stays at the top of your screen when you open other apps. When it is on, say \"Hey SkyPal\" to start talking, or tap it. Try: \"Navigate to Connaught Place\", \"Message Alex on WhatsApp saying I am late\", or \"Play cats on YouTube\".", false);
+        addBubble("Hi, I am SkyPal. Say \"Hey SkyPal\" to start talking right away. The floating bot turns on by itself when you open the app. It stays at the top of your screen when you open other apps. You can also tap the bot to talk. Try: \"Navigate to Connaught Place\", \"Message Alex on WhatsApp saying I am late\", or \"Play cats on YouTube\".", false);
         if (prefs.apiKey().isEmpty()) {
             addBubble("Phone actions work now with no key. For questions, open Settings and paste a free Groq, Gemini, or OpenRouter key.", false);
         }
@@ -108,6 +109,31 @@ public class MainActivity extends Activity {
         if (pendingOverlayStart && Settings.canDrawOverlays(this)) {
             pendingOverlayStart = false;
             startFloatingMic();
+        }
+        maybeArmWake();
+    }
+
+    /** Turns on the floating bot in wake-word mode as soon as the app is open and allowed. */
+    private void maybeArmWake() {
+        if (prefs == null || !prefs.wakeWordEnabled() || OverlayService.isRunning()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastArmAt < 2500) {
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            return;
+        }
+        lastArmAt = now;
+        try {
+            Intent si = new Intent(this, OverlayService.class).setAction(OverlayService.ACTION_ARM);
+            startForegroundService(si);
+            setStatus("Floating bot is on. Say \"Hey SkyPal\" to talk, or tap the bot.");
+        } catch (Exception ignore) {
         }
     }
 

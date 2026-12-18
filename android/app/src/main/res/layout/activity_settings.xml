@@ -175,7 +175,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="SkyPal hears your voice offline now with a small built-in English speech model. It needs no key. A noise gate ignores background sound, and your words come out fast. Say &quot;Hey SkyPal&quot; to start talking when the floating bot is on."
+            android:text="SkyPal uses Groq Whisper for speech when you add a free Groq key here or use a Groq key as your AI key below. Whisper understands many English accents, including Indian, British and American. Without a Groq key, SkyPal uses the built-in offline English model. Say &quot;Hey SkyPal&quot; to start talking."
             android:textColor="@color/muted"
             android:textSize="13sp" />
 
@@ -183,10 +183,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:text="Groq key for speech"
+            android:text="Groq key for speech (optional)"
             android:textColor="@color/muted"
-            android:textSize="12sp"
-            android:visibility="gone" />
+            android:textSize="12sp" />
 
         <EditText
             android:id="@+id/etSttKey"
@@ -194,22 +193,20 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:background="@drawable/bg_input"
-            android:hint="Paste a Groq key for speech"
+            android:hint="Paste a free Groq key for speech (gsk_...)"
             android:inputType="textPassword"
             android:padding="14dp"
             android:textColor="@color/text"
             android:textColorHint="@color/muted"
-            android:textSize="14sp"
-            android:visibility="gone" />
+            android:textSize="14sp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Voice language (for talking to the mic)"
+            android:text="Speech language"
             android:textColor="@color/muted"
-            android:textSize="12sp"
-            android:visibility="gone" />
+            android:textSize="12sp" />
 
         <Spinner
             android:id="@+id/spinnerVoice"
@@ -218,8 +215,7 @@
             android:layout_marginTop="4dp"
             android:background="@drawable/bg_input"
             android:paddingLeft="8dp"
-            android:paddingRight="8dp"
-            android:visibility="gone" />
+            android:paddingRight="8dp" />
 
         <Switch
             android:id="@+id/swTts"
@@ -243,7 +239,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="When the floating bot is on, say &quot;Hey SkyPal&quot; to start talking. It keeps the microphone ready in the background, so it uses more battery. Turn it off to save battery."
+            android:text="Open the app and the floating bot turns on by itself. Then say &quot;Hey SkyPal&quot; to start talking and run your task. It keeps the microphone ready in the background, so it uses more battery. Turn it off to save battery."
             android:textColor="@color/muted"
             android:textSize="12sp" />
 

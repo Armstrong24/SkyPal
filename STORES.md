@@ -6,10 +6,10 @@ SkyPal is free for users. These stores cost no money to join. Do not pay for Goo
 
 | Store | Cost | File | Notes |
 | --- | --- | --- | --- |
-| Samsung Galaxy Store | Free | `SkyPal-v2.1.aab` or `SkyPal-v2.1.apk` | Needs a Samsung account. Good for Galaxy phones. |
-| Huawei AppGallery | Free | `SkyPal-v2.1.aab` or `SkyPal-v2.1.apk` | Needs a Huawei developer account. Good for Huawei phones. |
+| Samsung Galaxy Store | Free | `SkyPal-v2.2.aab` or `SkyPal-v2.2.apk` | Needs a Samsung account. Good for Galaxy phones. |
+| Huawei AppGallery | Free | `SkyPal-v2.2.aab` or `SkyPal-v2.2.apk` | Needs a Huawei developer account. Good for Huawei phones. |
 | F-Droid | Free | Source code | Open source apps only. SkyPal has no license file yet. Add an open-source license (for example MIT) before you submit. |
-| Own site (this repo) | Free | `SkyPal-v2.1.apk` | Live now. Use it in every store listing as the web link. |
+| Own site (this repo) | Free | `SkyPal-v2.2.apk` | Live now. Use it in every store listing as the web link. |
 
 Stores that cost money or are not a good fit now:
 
@@ -48,6 +48,8 @@ SkyPal can:
 - Do math, time and date on the phone
 - Answer questions and run multi-step tasks with your own free AI key
 - Read the screen and tap items with the screen control service
+- Use voice with the offline model or a free Groq Whisper key for many English accents
+- Say "Hey SkyPal" to start talking
 
 Phone actions run on the phone with no API key. Your keys stay on the phone. The app has no ads and no tracking.
 

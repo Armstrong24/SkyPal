@@ -17,11 +17,12 @@ android {
         applicationId "com.skydive.mini"
         minSdk 26
         targetSdk 36
-        versionCode 12
-        versionName "2.1"
+        versionCode 13
+        versionName "2.2"
 
         ndk {
-            abiFilters 'arm64-v8a', 'armeabi-v7a'
+            // 64-bit only: almost all phones from 2017 and newer are arm64. This cuts the APK by about 26 MB.
+            abiFilters 'arm64-v8a'
         }
     }
 
@@ -48,6 +49,13 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // Compress the native libraries in the APK to make the download smaller.
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+        }
     }
 }
 

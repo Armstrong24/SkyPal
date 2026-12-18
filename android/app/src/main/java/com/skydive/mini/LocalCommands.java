@@ -62,7 +62,7 @@ public class LocalCommands {
             return null;
         }
         String t = raw.trim().toLowerCase(Locale.ROOT);
-        t = t.replaceAll("^(?:hey|ok|okay|yo|hi|hello)\\s+(?:skypal|sky pal|skydive|sky dive|dive|assistant)[,\\s]+", "");
+        t = t.replaceAll("^(?:(?:hey|hi|hello|ok|okay|yo)[,\\s]+)?(?:sky\\s*pal|sky\\s*pall|sky\\s*paul|skypal|skydive|sky\\s*dive|dive|assistant)\\b[,\\s.:!-]*", "");
         t = t.replaceAll("[\\?!\\.]+$", "").replaceAll("\\s+", " ").trim();
         if (t.isEmpty()) {
             return null;
@@ -101,7 +101,7 @@ public class LocalCommands {
             return null;
         }
         String t = raw.trim().toLowerCase(Locale.ROOT);
-        t = t.replaceAll("^(?:hey|ok|okay|yo|hi|hello)\\s+(?:skypal|sky pal|skydive|sky dive|dive|assistant)[,\\s]+", "");
+        t = t.replaceAll("^(?:(?:hey|hi|hello|ok|okay|yo)[,\\s]+)?(?:sky\\s*pal|sky\\s*pall|sky\\s*paul|skypal|skydive|sky\\s*dive|dive|assistant)\\b[,\\s.:!-]*", "");
         t = t.replaceAll("[\\?!\\.]+$", "").replaceAll("\\s+", " ").trim();
         if (t.isEmpty()) {
             return null;

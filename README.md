@@ -2,12 +2,12 @@
 
 SkyPal is a voice copilot for Android. Tap the floating bot face and talk. SkyPal opens apps, sets alarms, sends messages, reads your screen, answers questions and runs multi-step tasks.
 
-It is a native Java Android app. Voice input runs fully offline with Sherpa-ONNX (streaming Zipformer + Silero VAD) and a **"Hey SkyPal"** wake word. Phone actions and screen tasks run on the phone. Your API keys are the fallback for open questions and hard tasks.
+It is a native Java Android app. Voice input uses Groq Whisper when you add a free Groq key (best for all English accents) and falls back to a built-in offline model (Sherpa-ONNX streaming Zipformer + Silero VAD). The **"Hey SkyPal"** wake word turns on when you open the app. Phone actions and screen tasks run on the phone. Your API keys are the fallback for open questions and hard tasks.
 
-- **Latest version:** 2.1 (versionCode 12)
-- **APK size:** 95,093,631 bytes (about 95 MB; the offline speech model is inside)
-- **SHA-256:** `e4b5271087cea4b72cf2ae21f79cf0e70f656ee8c47cdb821310bd0f3fda6b81`
-- **App Bundle:** `SkyPal-v2.1.aab` (58,465,605 bytes, SHA-256 `5c6290e16476db099df3364c7ddd77382fb228fc68d2f4403df8a0829f8d1e0d`)
+- **Latest version:** 2.2 (versionCode 13)
+- **APK size:** 45,735,773 bytes (about 46 MB; arm64 phones only; the offline speech model is inside)
+- **SHA-256:** `2252435b21919748a6c3b90d312ac161be879d8d9653b32cdaa0d446eaa75473`
+- **App Bundle:** `SkyPal-v2.2.aab` (45,741,391 bytes, SHA-256 `eb8f40932de55880d591733b4dd59961468f522b9f328f3448a977beeb77975a`)
 - **Minimum Android:** 8.0 (API 26)
 - **Target Android:** 16 (API 36)
 - **Signing key:** same key as v1.x (certificate SHA-256 `b3a00d80474745d7098262eaac53f5c8bb8245a705462ffe1981b2e2546ae435`)
@@ -16,10 +16,10 @@ It is a native Java Android app. Voice input runs fully offline with Sherpa-ONNX
 
 | Link | What it is |
 | --- | --- |
-| [SkyPal-v2.1.apk](https://skydive-mini-apk-download-pto95h-preview.freebuff.site/SkyPal-v2.1.apk) | The latest APK. Open this link on your phone. |
+| [SkyPal-v2.2.apk](https://skydive-mini-apk-download-pto95h-preview.freebuff.site/) | The latest APK. Open this link on your phone. |
 | [Download page](https://skydive-mini-apk-download-pto95h-preview.freebuff.site/) | The same file on a simple page with the install steps. |
 
-Older APKs (v1.0 to v2.0) are on the download page too.
+Older APKs (v1.0 to v1.9) are on the download page too.
 
 ## Free stores
 
@@ -28,7 +28,7 @@ SkyPal is free for users. We target stores that cost no money to join: Samsung G
 ## Install the APK
 
 1. Open the download link on your Android phone.
-2. Download `SkyPal-v2.1.apk`.
+2. Download `SkyPal-v2.2.apk`.
 3. Open the file. Your phone may ask for permission to install unknown apps. Allow it for your browser or file manager.
 4. Tap **Install**.
 5. Open **SkyPal** and allow the microphone permission.
@@ -41,14 +41,13 @@ To update from an older version, install the new APK over the old one. The signi
 
 The bot face floats over other apps, so you can talk from any screen.
 
-1. On the main screen, tap the big bot face.
-2. Allow the microphone permission and the notification permission when the phone asks.
-3. Turn on **Allow display over other apps** for SkyPal.
-4. The bot face appears at the top centre of the screen.
+1. Open SkyPal. Allow the microphone permission and the notification permission when the phone asks.
+2. Turn on **Allow display over other apps** for SkyPal.
+3. The bot face turns on by itself and appears at the top centre of the screen. It also turns on when you tap the big bot face.
 
 Use the bot face:
 
-- **Say "Hey SkyPal"** to start talking. Say the wake word and your command together, like "Hey SkyPal, navigate to Connaught Place". Turn the wake word off in **Settings** to save battery.
+- **Say "Hey SkyPal"** to start talking. Say the wake word and your command together, like "Hey SkyPal, navigate to Connaught Place". A short tone plays when it hears you, and another plays when the task ends. The wake word also works when the bot is hidden as a dot. Turn the wake word off in **Settings** to save battery.
 - **Tap** it to talk.
 - **Drag** it to move it.
 - **Red Stop button** stops the current task or speech.
@@ -89,18 +88,20 @@ Notes:
 - For a free OpenAI-compatible endpoint, pick a fast model that supports tool calls, for example `nemotron-3.5-lightning-free` or `beam-contributor`. Avoid reasoning models for normal tasks; they take more time.
 - Your key is stored only on the phone. SkyPal sends it only to the provider you set.
 
-### 4. Voice input (offline)
+### 4. Voice input (Groq Whisper or offline)
 
-Voice input works fully offline and needs no key. SkyPal uses its own audio pipeline:
+SkyPal has two speech paths. It picks one by itself:
 
-- It records the microphone at 16 kHz mono PCM with the phone's **voice communication** audio source.
-- It turns on the phone's built-in **NoiseSuppressor** and **AcousticEchoCanceler** for the same audio session. These cut background noise right away.
-- It runs **Silero VAD** (voice activity detection) from Sherpa-ONNX as a noise gate. Background sound is ignored. Only real speech goes to the speech model.
-- It transcribes with a small **streaming Zipformer** model from Sherpa-ONNX. Partial words show on screen while you talk. The final text is ready about 0.3 seconds after you stop talking, because of fast trailing-silence endpointing.
-- The model is English only. It is inside the APK, so the APK is larger (about 95 MB). Speech never goes to the internet.
-- **Wake word:** when the floating bot is on, it listens for **"Hey SkyPal"**. The microphone stays ready in the background, so turn the switch off in **Settings** to save battery. The wake word and command can be in one sentence.
+- **With a Groq key: Groq Whisper.** Add a free Groq key in **Settings** under **Groq key for speech**, or use a Groq key as your AI key. SkyPal records your words on the phone, then sends a short audio clip to Groq Whisper (`whisper-large-v3-turbo`) and gets the text back. Whisper understands many English accents, including Indian, British and American, and handles real names like SkyPal. This works for the wake word and for commands. The wake word "Hey SkyPal" and your command can be in one sentence or two.
+- **With no Groq key: offline.** SkyPal uses Sherpa-ONNX on the phone:
+  - It records the microphone at 16 kHz mono PCM with the **voice recognition** audio source. It does not turn on echo cancel or noise suppress, because those cut words on many phones.
+  - It runs **Silero VAD** (voice activity detection) from Sherpa-ONNX as a noise gate. Background sound is ignored. Only real speech goes to the speech model.
+  - It transcribes with a small **streaming Zipformer** model from Sherpa-ONNX. Partial words show on screen while you talk. The final text is ready about 0.3 seconds after you stop talking, because of fast trailing-silence endpointing.
+  - The model is English only. It is inside the APK. Speech never goes to the internet.
+- **Wake word:** the floating bot turns on by itself when you open the app (if the microphone and overlay permissions are on). Say **"Hey SkyPal"** and the bot starts listening at once. If the bot is hidden as a dot, the wake word brings it back. The microphone stays ready in the background, so turn the switch off in **Settings** to save battery.
+- If the Groq upload fails (no internet or limit reached), SkyPal uses the offline result for that sentence.
 
-The old cloud speech key (Groq Whisper) is no longer used. Its field is hidden in Settings.
+The separate Groq speech key is optional. The old `stt_api_key` field is shown again in Settings for this.
 
 ### 5. Voice output and speech rate
 
@@ -148,7 +149,7 @@ In **Settings** you can set:
 
 ## Limitations
 
-- Voice input is offline and English only. Very loud noise or a soft voice can still cause mistakes. You can always type.
+- The offline speech model is small and English only. Very loud noise, a soft voice or a strong accent can cause mistakes without a Groq key. For better results with any English accent, add a free Groq key for Whisper. You can always type. The APK runs on 64-bit (arm64) phones only; almost all phones from 2017 and newer are 64-bit.
 - Calls and SMS open the messaging app with the number and text ready. You tap send.
 - Screen control is step-by-step automation. Layouts differ per app and per phone, so some steps can fail. Games and secure screens (banking, password fields) cannot be read or tapped.
 - Free AI plans have rate limits and can change their model names. If the AI says 429, wait a minute or switch provider.
@@ -190,7 +191,7 @@ cp $M/encoder-epoch-99-avg-1.int8.onnx $M/decoder-epoch-99-avg-1.onnx $M/joiner-
 
 The app copies these files out of the APK on first use. The file names in `OfflineStt.java` must match.
 
-The APK is written to `android/app/build/outputs/apk/release/app-release.apk`.
+The build makes an arm64-v8a APK only, with compressed native libraries, to keep the download near 46 MB. The APK is written to `android/app/build/outputs/apk/release/app-release.apk`.
 
 For the Google Play App Bundle:
 
@@ -233,12 +234,13 @@ android/                       Android app (Java; Sherpa-ONNX for offline speech
   app/src/main/java/com/skydive/mini/
     MainActivity.java          Main screen, big bot button, speech
     OverlayService.java        Floating bot, Stop/Hide buttons, TTS
-    OfflineStt.java            Offline mic, noise control, VAD gate, Zipformer STT
+    OfflineStt.java            Mic, Silero VAD gate, wake word, Groq Whisper upload, Zipformer STT
+    GroqWhisper.java           Groq Whisper speech-to-text client (WAV upload)
     Brain.java                 Local fast paths and AI tool loop
     LocalCommands.java         Local command router (regex)
     MathEval.java              Local math evaluator
     LlmClient.java             OpenAI-compatible chat client
-    CloudStt.java              Old Groq Whisper speech-to-text (no longer used)
+    CloudStt.java              Older Groq Whisper class (kept for reference, not used)
     ActionExecutor.java        Phone actions and AI tool schema
     ScreenService.java         Accessibility screen control
     SettingsActivity.java      Settings screen
@@ -251,7 +253,7 @@ apk-site/                      Download page deploy files (worker, manifest, ass
 
 ## How it works
 
-1. You speak or type. Speech goes through `OfflineStt`: 16 kHz mic capture, NoiseSuppressor + AcousticEchoCanceler, Silero VAD noise gate, and streaming Zipformer transcription. Partial and final text go to the same command handler.
+1. You speak or type. Speech goes through `OfflineStt`: 16 kHz mic capture, Silero VAD noise gate, and either Groq Whisper (when a Groq key is set) or streaming Zipformer transcription. Partial and final text go to the same command handler. The floating bot turns on in wake mode when you open the app.
 2. `Brain` first tries local fast paths: phone commands, math, time, WhatsApp by name. These need no network and no key.
 3. If the request needs AI, `LlmClient` calls your OpenAI-compatible provider with a short system prompt and a small tool list.
 4. The AI picks tools. `ActionExecutor` runs them. The loop stops after at most 12 tool steps.
@@ -259,6 +261,7 @@ apk-site/                      Download page deploy files (worker, manifest, ass
 
 ## Version history
 
+- **2.2** – Say "Hey SkyPal" to start talking right away: the floating bot now turns on by itself when you open the app, the wake word also works when the bot is hidden as a dot, and the service restarts in wake mode. Speech uses Groq Whisper when you add a free Groq key, or use a Groq key as your AI key; Whisper understands many English accents. Without a Groq key, the offline model runs with a cleaner voice-recognition audio source (no echo cancel or noise suppress) and a more tolerant wake-word match. Short tones play on wake and when a task ends, an idea from the open-source MuseDive Android app (Apache-2.0, no code copied). Smaller APK: 45.7 MB instead of 95 MB (arm64-v8a only, compressed native libraries).
 - **2.1** – Wake word "Hey SkyPal" while the floating bot is on (can be turned off in Settings). Smarter and faster tasks: Google Maps navigation and nearby search by voice with no key; new `navigate`, `fill_form`, `swipe_screen` and `wait` tools; safety block so the AI never taps Send, Submit, Pay, Order, Confirm, Delete or Post buttons on its own; shorter AI planning prompt that reuses screen text and verifies steps. Some task ideas come from the open-source Poki iPhone agent (AGPL, no code copied). API keys stay as the fallback for open questions and hard tasks.
 - **2.0** – Fully offline voice input. Android's built-in SpeechRecognizer and the cloud speech path are replaced by a 16 kHz PCM pipeline with the Voice Communication audio source, NoiseSuppressor and AcousticEchoCanceler, a Silero VAD noise gate, and a streaming Zipformer (Sherpa-ONNX) with live partial text and fast trailing-silence endpointing. Voice output, cloud AI and command logic are unchanged. The APK is about 95 MB because the English model is inside.
 - **1.9** – Targets Android 16 (API 36). Settings screen now avoids the status bar on Android 15 and 16. Bot face replaces the mic everywhere: floating bubble, hidden dot, main button, app icon. Faster cloud tasks: shorter system prompt, history capped at 8 messages, low reasoning effort for Groq `gpt-oss` models, shorter replies.

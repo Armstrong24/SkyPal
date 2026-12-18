@@ -5,8 +5,6 @@ import android.content.res.AssetManager;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
-import android.media.audiofx.AcousticEchoCanceler;
-import android.media.audiofx.NoiseSuppressor;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -25,6 +23,7 @@ import com.k2fsa.sherpa.onnx.SileroVadModelConfig;
 import com.k2fsa.sherpa.onnx.Vad;
 import com.k2fsa.sherpa.onnx.VadModelConfig;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -88,6 +87,7 @@ public final class OfflineStt {
     private static final Object MODEL_LOCK = new Object();
 
     private final Context ctx;
+    private final Prefs prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Object lock = new Object();
 
@@ -109,6 +109,7 @@ public final class OfflineStt {
 
     public OfflineStt(Context context) {
         this.ctx = context.getApplicationContext();
+        this.prefs = new Prefs(this.ctx);
     }
 
     /** Start loading the offline model in the background. Safe to call more than once. */
@@ -482,8 +483,6 @@ public final class OfflineStt {
         final Vad vadEngine = vad;
 
         AudioRecord rec = null;
-        NoiseSuppressor ns = null;
-        AcousticEchoCanceler aec = null;
         OnlineStream stream = null;
         boolean finalEmitted = false;
         boolean errorReported = false;
@@ -501,7 +500,7 @@ public final class OfflineStt {
                     .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
                     .build();
             rec = new AudioRecord.Builder()
-                    .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                    .setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
                     .setAudioFormat(format)
                     .setBufferSizeInBytes(Math.max(minBuf * 2, FRAME_SAMPLES * 2 * 8))
                     .build();
@@ -509,28 +508,8 @@ public final class OfflineStt {
                 throw new IllegalStateException("Microphone is busy");
             }
 
-            // Attach the phone's hardware noise reduction and echo cancellation to this session.
-            int sessionId = rec.getAudioSessionId();
-            try {
-                if (NoiseSuppressor.isAvailable()) {
-                    ns = NoiseSuppressor.create(sessionId);
-                    if (ns != null) {
-                        ns.setEnabled(true);
-                    }
-                }
-            } catch (Exception e) {
-                ns = null;
-            }
-            try {
-                if (AcousticEchoCanceler.isAvailable()) {
-                    aec = AcousticEchoCanceler.create(sessionId);
-                    if (aec != null) {
-                        aec.setEnabled(true);
-                    }
-                }
-            } catch (Exception e) {
-                aec = null;
-            }
+            // VOICE_RECOGNITION gives clean speech audio for the recognizer and Whisper.
+            // Do not attach echo cancel or noise suppress: on many phones they cut words.
 
             rec.startRecording();
             if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
@@ -544,6 +523,9 @@ public final class OfflineStt {
             short[] pcm = new short[FRAME_SAMPLES];
             float[] tail = new float[TAIL_MS * SAMPLE_RATE / 1000];
             ArrayDeque<float[]> preRoll = new ArrayDeque<>();
+            String cloudKey = prefs.speechApiKey();
+            boolean useCloud = cloudKey != null && !cloudKey.isEmpty();
+            ByteArrayOutputStream uttPcm = new ByteArrayOutputStream();
             boolean inUtterance = false;
             long lastSpeechAt = 0L;
             long utteranceStart = 0L;
@@ -582,6 +564,7 @@ public final class OfflineStt {
                         lastPartialText = "";
                         recog.reset(stream);
                         preRoll.clear();
+                        uttPcm.reset();
                     }
                 }
 
@@ -606,13 +589,15 @@ public final class OfflineStt {
                         utteranceStart = now;
                         lastSpeechAt = now;
                         lastPartialText = "";
+                        uttPcm.reset();
                         for (float[] f : preRoll) {
                             stream.acceptWaveform(f, SAMPLE_RATE);
+                            appendPcm(uttPcm, f);
                         }
                         preRoll.clear();
                         decodeReady(recog, stream);
                         String text = resultText(recog, stream);
-                        if (!wakeMode && !text.isEmpty()) {
+                        if (!useCloud && !wakeMode && !text.isEmpty()) {
                             lastPartialText = text;
                             lastPartialAt = now;
                             emitPartial(l, text);
@@ -623,9 +608,10 @@ public final class OfflineStt {
 
                 // Inside an utterance: feed the speech and the short silence tail to the recognizer.
                 stream.acceptWaveform(samples, SAMPLE_RATE);
+                appendPcm(uttPcm, samples);
                 decodeReady(recog, stream);
                 String text = resultText(recog, stream);
-                if (!wakeMode && !text.isEmpty() && !text.equals(lastPartialText)
+                if (!useCloud && !wakeMode && !text.isEmpty() && !text.equals(lastPartialText)
                         && (now - lastPartialAt) >= PARTIAL_MIN_MS) {
                     lastPartialText = text;
                     lastPartialAt = now;
@@ -640,6 +626,14 @@ public final class OfflineStt {
                     stream.acceptWaveform(tail, SAMPLE_RATE);
                     decodeReady(recog, stream);
                     String finalText = resultText(recog, stream);
+                    if (useCloud) {
+                        String cloudText = GroqWhisper.transcribe(uttPcm.toByteArray(), cloudKey,
+                                prefs.voiceLang());
+                        if (cloudText != null && !cloudText.isEmpty()) {
+                            finalText = cloudText;
+                        }
+                    }
+                    uttPcm.reset();
                     inUtterance = false;
                     lastPartialText = "";
                     recog.reset(stream);
@@ -679,7 +673,7 @@ public final class OfflineStt {
             errorReported = true;
             errorMessage = friendlyError(t);
         } finally {
-            closeResources(rec, ns, aec, stream);
+            closeResources(rec, stream);
         }
 
         boolean notifyStopped = false;
@@ -759,6 +753,22 @@ public final class OfflineStt {
         }
     }
 
+    private static void appendPcm(ByteArrayOutputStream out, float[] samples) {
+        byte[] buf = new byte[samples.length * 2];
+        for (int i = 0; i < samples.length; i++) {
+            float v = samples[i];
+            if (v > 1f) {
+                v = 1f;
+            } else if (v < -1f) {
+                v = -1f;
+            }
+            int s = (int) (v * 32767f);
+            buf[i * 2] = (byte) (s & 0xFF);
+            buf[i * 2 + 1] = (byte) ((s >> 8) & 0xFF);
+        }
+        out.write(buf, 0, buf.length);
+    }
+
     /** Returns the words after the wake phrase, "" if the wake phrase is alone, or null if absent. */
     static String extractWakeCommand(String text) {
         if (text == null) {
@@ -779,11 +789,86 @@ public final class OfflineStt {
                 return low.substring(p.length()).trim();
             }
         }
+        // Tolerant match for accents and small speech errors.
+        String[] toks = low.split(" ");
+        int i = 0;
+        if (i < toks.length && isWakeGreeting(toks[i])) {
+            int joined = joinedWakeEnd(toks[i]);
+            if (joined > 0) {
+                i = 1;
+                return joinRest(toks, i);
+            }
+            if (i + 1 < toks.length && (isWakeSky(toks[i + 1]) || joinedWakeEnd(toks[i + 1]) > 0)) {
+                i++;
+            } else {
+                return null;
+            }
+        }
+        if (i >= toks.length) {
+            return null;
+        }
+        int joined = joinedWakeEnd(toks[i]);
+        if (joined > 0) {
+            i++;
+            return joinRest(toks, i);
+        }
+        if (i + 1 < toks.length && isWakeSky(toks[i]) && isWakePal(toks[i + 1])) {
+            i += 2;
+            return joinRest(toks, i);
+        }
         return null;
     }
 
-    private static void closeResources(AudioRecord rec, NoiseSuppressor ns,
-                                       AcousticEchoCanceler aec, OnlineStream stream) {
+    private static String joinRest(String[] toks, int from) {
+        if (from >= toks.length) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = from; i < toks.length; i++) {
+            if (sb.length() > 0) {
+                sb.append(' ');
+            }
+            sb.append(toks[i]);
+        }
+        return sb.toString();
+    }
+
+    private static boolean isWakeGreeting(String s) {
+        return s.equals("hey") || s.equals("hay") || s.equals("hi") || s.equals("high")
+                || s.equals("hello") || s.equals("ok") || s.equals("okay") || s.equals("yo");
+    }
+
+    private static boolean isWakeSky(String s) {
+        return s.equals("sky") || s.equals("ski") || s.equals("skye") || s.equals("skies")
+                || s.equals("sky's") || s.equals("skype");
+    }
+
+    private static boolean isWakePal(String s) {
+        return s.equals("pal") || s.equals("pall") || s.equals("paul") || s.equals("poll")
+                || s.equals("pol") || s.equals("ball") || s.equals("call") || s.equals("pahl")
+                || s.equals("paw") || s.equals("pa");
+    }
+
+    /** Returns >0 when one word holds greeting + sky + pal, for example "heyskypal". */
+    private static int joinedWakeEnd(String tok) {
+        String s = tok;
+        if (isWakeGreeting(s)) {
+            return 0;
+        }
+        for (String g : new String[]{"hello", "okay", "high", "hey", "hay", "hi", "ok", "yo"}) {
+            if (s.startsWith(g) && s.length() > g.length()) {
+                s = s.substring(g.length());
+                break;
+            }
+        }
+        if (!s.startsWith("sky") && !s.startsWith("ski")) {
+            return 0;
+        }
+        String rest = s.startsWith("sky") ? s.substring(3) : s.substring(3);
+        return isWakePal(rest) ? 1 : 0;
+    }
+
+    private static void closeResources(AudioRecord rec, OnlineStream stream) {
         if (rec != null) {
             try {
                 if (rec.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
@@ -793,26 +878,6 @@ public final class OfflineStt {
             }
             try {
                 rec.release();
-            } catch (Exception ignore) {
-            }
-        }
-        if (ns != null) {
-            try {
-                ns.setEnabled(false);
-            } catch (Exception ignore) {
-            }
-            try {
-                ns.release();
-            } catch (Exception ignore) {
-            }
-        }
-        if (aec != null) {
-            try {
-                aec.setEnabled(false);
-            } catch (Exception ignore) {
-            }
-            try {
-                aec.release();
             } catch (Exception ignore) {
             }
         }

@@ -57,13 +57,14 @@
     </div>
     <h1>SkyPal</h1>
     <p class="sub">Your voice copilot for Android — it lives on your phone screen</p>
-    <a class="btn" href="#" id="dlBtn">Download APK v2.1</a>
-    <p class="meta" id="dlStatus">The download joins 4 parts into one APK in your browser. File size: 95,093,631 bytes. If it does not start, try Chrome on your phone.</p>
-    <p class="meta">SHA-256 of SkyPal-v2.1.apk: <span style="word-break:break-all">e4b5271087cea4b72cf2ae21f79cf0e70f656ee8c47cdb821310bd0f3fda6b81</span></p>
+    <a class="btn" href="#" id="dlBtn">Download APK v2.2</a>
+    <p class="meta" id="dlStatus">The download joins 2 parts into one APK in your browser. File size: 45,735,773 bytes. If it does not start, try Chrome on your phone.</p>
+    <p class="meta">SHA-256 of SkyPal-v2.2.apk: <span style="word-break:break-all">2252435b21919748a6c3b90d312ac161be879d8d9653b32cdaa0d446eaa75473</span></p>
     <div class="chips">
       <span class="chip">Hey SkyPal wake word</span>
-      <span class="chip">Offline voice — no key</span>
-      <span class="chip">Noise gate</span>
+      <span class="chip">Groq Whisper or offline voice</span>
+      <span class="chip">Works with many accents</span>
+      <span class="chip">Smaller APK — 46 MB</span>
       <span class="chip">Smarter tasks</span>
       <span class="chip">Google Maps by voice</span>
       <span class="chip">Fills forms, no auto-send</span>
@@ -73,23 +74,24 @@
       <li>Tap <strong>Download APK</strong> on your phone. Install it over the old version; your settings stay.</li>
       <li>Open the downloaded file. Allow "Install unknown apps" if the phone asks.</li>
       <li>Open <strong>SkyPal</strong> and allow the microphone permission (and notifications when asked).</li>
-      <li>Tap the big bot face. Allow <strong>Display over other apps</strong> when the phone asks. The cute bot face sits at the top of the screen and stays when you leave the app.</li>
+      <li>Open <strong>SkyPal</strong> and allow the microphone permission. Allow <strong>Display over other apps</strong> when the phone asks. The floating bot turns on by itself when you open the app and sits at the top of the screen.</li>
       <li>Tap the bot face to talk. Drag it to move it. Two small buttons sit next to it: the <strong>red button</strong> stops listening, the upload and the voice reply; the <strong>eye button</strong> hides the bot to a small soft dot so it is not in your way. Tap the dot to bring the bot back. Hold the face to close it fully.</li>
-      <li><strong>Voice input is offline now.</strong> Tap the bot, or say <strong>Hey SkyPal</strong> when the floating bot is on. The speech model in the app ignores background noise and shows your words while you speak. No speech key is needed. The model understands English.</li>
+      <li><strong>Say "Hey SkyPal" to start talking.</strong> The floating bot turns on by itself when you open the app. For the best speech, add a free Groq key in Settings (the speech field, or use a Groq key as your AI key). SkyPal then uses Groq Whisper, which understands many English accents, including Indian, British and American. With no Groq key, the built-in offline English model runs. A short tone plays when the bot hears you, and another plays when the task ends.</li>
       <li>Ask in normal English. SkyPal can open Google Maps directions, search YouTube and tap a video, swipe reels, and fill forms. For safety it never taps Send, Submit, Pay or Order buttons on its own; you tap the last button. To save battery, turn the wake word off in Settings.</li>
-      <li>For AI chat, open Settings and paste a free Groq, Gemini, or OpenRouter key. Tap <strong>Load models from my key</strong> to pick a model. No free key is unlimited, but each provider gives a free daily limit.</li>
+      <li>For AI chat, open Settings and paste a free Groq, Gemini, or OpenRouter key. A Groq key also gives you Groq Whisper speech. Tap <strong>Load models from my key</strong> to pick a model. No free key is unlimited, but each provider gives a free daily limit.</li>
       <li>For on-screen actions like searching YouTube, messaging on WhatsApp, or "Open calculator and 12 times 8", open Settings and turn on the accessibility service. If the switch is greyed out, open App info, tap the three dots, and allow restricted settings.</li>
       <li>If Play Protect says the app is blocked, tap <strong>More details</strong>, then <strong>Install anyway</strong>.</li>
       <li>If there is no install option, turn off <strong>Scan apps with Play Protect</strong> in the Play Store for a minute, install, then turn it on again.</li>
     </ol>
     <p class="note">SkyPal is free. We are working to list it on free stores: Samsung Galaxy Store, Huawei AppGallery and F-Droid. For now, download it here. Free stores give no ads and no fee to you.</p>
+    <p class="note">New in v2.2: say <strong>Hey SkyPal</strong> to start talking right away. Open the app and the floating bot turns on by itself. Speech now uses Groq Whisper when you add a free Groq key (or use a Groq key as your AI key); Whisper understands many English accents. With no Groq key, the built-in offline model runs, now with cleaner mic audio. Short tones play on wake and when a task ends. The APK is about 46 MB instead of 95 MB: it now supports 64-bit phones only (almost all phones since 2017) and the native libraries are compressed. One small idea comes from the open-source MuseDive Android app (Apache-2.0, no code copied). Your settings stay when you install over v2.1.</p>
     <p class="note">New in v2.1: say <strong>Hey SkyPal</strong> to wake the floating bot. Faster, smarter tasks: Google Maps navigation by voice, YouTube video search and play, swipe for reels, form filling that never taps Send, Submit, Pay or Order, and a shorter AI workflow that reuses the screen text. This update takes ideas from the open-source Poki iPhone agent. Your API keys stay as the fallback for open questions and hard tasks. Turn the wake word off in Settings to save battery.</p>
     <p class="note">New in v2.0: fully offline voice input. The app records at 16 kHz with the phone's voice-communication source, turns on the phone's noise canceller and echo canceller, uses a Silero voice gate to ignore background sound, and runs a small streaming Zipformer speech model with fast end-of-speech detection. Live partial text shows while you speak. No speech key is needed. The APK is about 95 MB because the English speech model is inside. Command logic, cloud AI and the read-aloud voice are unchanged.</p>
     <p class="note">New in v1.9: the floating button is now a cute bot face, and tasks run faster. Common actions run on the phone with no cloud wait. Cloud AI uses low reasoning and short replies. This v1.9 build targets Android 16 and fixes the Settings header that could go under the status bar on Android 15 and 16. New in v1.8: glass design, new app icon, red Stop button and eye Hide button beside the floating bot, name SkyPal. Phone actions work with no API key. Screen control needs the accessibility service.</p>
   </main>
   <script>
   (function () {
-    var parts = ["SkyPal-v2.1.apk.part1", "SkyPal-v2.1.apk.part2", "SkyPal-v2.1.apk.part3", "SkyPal-v2.1.apk.part4"];
+    var parts = ["SkyPal-v2.2.apk.part1", "SkyPal-v2.2.apk.part2"];
     var busy = false;
     var btn = document.getElementById("dlBtn");
     var status = document.getElementById("dlStatus");
@@ -111,7 +113,7 @@
         var url = URL.createObjectURL(blob);
         var a = document.createElement("a");
         a.href = url;
-        a.download = "SkyPal-v2.1.apk";
+        a.download = "SkyPal-v2.2.apk";
         document.body.appendChild(a);
         a.click();
         a.remove();
