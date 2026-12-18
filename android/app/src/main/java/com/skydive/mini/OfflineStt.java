@@ -1,0 +1,834 @@
+package com.skydive.mini;
+
+import android.content.Context;
+import android.content.res.AssetManager;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.media.audiofx.AcousticEchoCanceler;
+import android.media.audiofx.NoiseSuppressor;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.Log;
+
+import com.k2fsa.sherpa.onnx.EndpointConfig;
+import com.k2fsa.sherpa.onnx.EndpointRule;
+import com.k2fsa.sherpa.onnx.FeatureConfig;
+import com.k2fsa.sherpa.onnx.OnlineModelConfig;
+import com.k2fsa.sherpa.onnx.OnlineRecognizer;
+import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig;
+import com.k2fsa.sherpa.onnx.OnlineRecognizerResult;
+import com.k2fsa.sherpa.onnx.OnlineStream;
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig;
+import com.k2fsa.sherpa.onnx.SileroVadModelConfig;
+import com.k2fsa.sherpa.onnx.Vad;
+import com.k2fsa.sherpa.onnx.VadModelConfig;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayDeque;
+import java.util.Locale;
+
+/**
+ * Fully offline, low-latency speech input for SkyPal.
+ *
+ * Audio path: VOICE_COMMUNICATION microphone, 16 kHz mono PCM16, with the phone's
+ * NoiseSuppressor and AcousticEchoCanceler attached to the audio session.
+ * Silence/noise gate: Silero VAD (sherpa-onnx). Only speech frames (plus a small
+ * pre-roll and a short tail) go to the streaming Zipformer recognizer.
+ * Endpointing: fast trailing-silence rules, so the final transcript is ready
+ * right after the user stops speaking. Partial and final transcripts go to the
+ * attached Listener on the main thread.
+ */
+public final class OfflineStt {
+
+    public interface Listener {
+        void onReady();
+        void onPartial(String text);
+        void onFinal(String text);
+        void onStopped();
+        void onError(String message);
+        default void onWake(String command) {
+        }
+    }
+
+    private static final String TAG = "OfflineStt";
+
+    private static final int SAMPLE_RATE = 16000;
+    private static final int FRAME_SAMPLES = 512; // 32 ms at 16 kHz, also the Silero VAD window
+    private static final int PRE_ROLL_FRAMES = 12; // about 0.38 s before speech starts
+    private static final int PARTIAL_MIN_MS = 70;
+    private static final int END_SILENCE_MS = 350; // extra trailing silence after VAD speech ends
+    private static final int TAIL_MS = 320; // zero padding to flush the last tokens
+    private static final int MAX_UTTERANCE_MS = 12000;
+
+    private static final String[] WAKE_PHRASES = {
+            "hey sky pal", "hey skypal", "hi sky pal", "hi skypal",
+            "hello sky pal", "hello skypal", "okay sky pal", "okay skypal",
+            "ok sky pal", "ok skypal", "sky pal", "skypal"
+    };
+
+    private static final String MODEL_DIR_NAME = "stt-models-v1";
+    private static final String ENCODER_FILE = "encoder-epoch-99-avg-1.int8.onnx";
+    private static final String DECODER_FILE = "decoder-epoch-99-avg-1.onnx";
+    private static final String JOINER_FILE = "joiner-epoch-99-avg-1.int8.onnx";
+    private static final String TOKENS_FILE = "tokens.txt";
+    private static final String VAD_FILE = "silero_vad.onnx";
+    private static final String[] ASSET_FILES = {
+            "silero_vad.onnx",
+            "sherpa/" + ENCODER_FILE,
+            "sherpa/" + DECODER_FILE,
+            "sherpa/" + JOINER_FILE,
+            "sherpa/" + TOKENS_FILE
+    };
+    private static final Object MODEL_LOCK = new Object();
+
+    private final Context ctx;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Object lock = new Object();
+
+    private OnlineRecognizer recognizer;
+    private Vad vad;
+    private boolean modelReady = false;
+    private boolean preparing = false;
+    private String modelError = null;
+    private boolean released = false;
+    private boolean startWhenReady = false;
+    private volatile boolean running = false;
+    private volatile boolean stopRequested = false;
+    private volatile boolean abortRequested = false;
+    private volatile boolean wakeMode = false;
+    private volatile boolean resetUtterance = false;
+    private volatile Listener listener;
+    private Thread worker;
+    private Thread modelThread;
+
+    public OfflineStt(Context context) {
+        this.ctx = context.getApplicationContext();
+    }
+
+    /** Start loading the offline model in the background. Safe to call more than once. */
+    public void prepare() {
+        synchronized (lock) {
+            prepareLocked();
+        }
+    }
+
+    private void prepareLocked() {
+        if (released || modelReady || preparing || modelError != null) {
+            return;
+        }
+        preparing = true;
+        modelThread = new Thread(this::loadModel, "SkySttModel");
+        modelThread.start();
+    }
+
+    public boolean isActive() {
+        synchronized (lock) {
+            return running || startWhenReady;
+        }
+    }
+
+    /** Start one listening session. Ends on the first final transcript, or on stop(). */
+    public void start(Listener l) {
+        startInternal(l, false);
+    }
+
+    /**
+     * Start the wake-word listener ("Hey SkyPal"). The microphone stays in one session.
+     * When the wake word comes alone, the session switches to listening for one command.
+     * When the wake word and the command come together, onWake and onFinal both fire.
+     */
+    public void startWake(Listener l) {
+        startInternal(l, true);
+    }
+
+    private void startInternal(Listener l, boolean wake) {
+        boolean startNow = false;
+        String err = null;
+        synchronized (lock) {
+            if (released || running || startWhenReady) {
+                return;
+            }
+            listener = l;
+            wakeMode = wake;
+            if (modelError != null) {
+                err = modelError;
+                listener = null;
+                wakeMode = false;
+            } else if (modelReady) {
+                startNow = true;
+            } else {
+                startWhenReady = true;
+                prepareLocked();
+            }
+        }
+        if (err != null) {
+            final String message = err;
+            if (l != null) {
+                main.post(() -> l.onError(message));
+            }
+            return;
+        }
+        if (startNow) {
+            startWorker();
+        }
+    }
+
+    /** Switches an active wake listener to one command utterance in the same audio session. */
+    public void focusCommand() {
+        synchronized (lock) {
+            if (released) {
+                return;
+            }
+            wakeMode = false;
+            if (running) {
+                resetUtterance = true;
+            }
+        }
+    }
+
+    /** Stop listening, finish the current utterance, and send its final transcript if any. */
+    public void stop() {
+        Listener stopped = null;
+        synchronized (lock) {
+            if (startWhenReady) {
+                startWhenReady = false;
+                stopped = listener;
+                listener = null;
+            }
+            if (running) {
+                stopRequested = true;
+            }
+        }
+        if (stopped != null) {
+            final Listener fl = stopped;
+            main.post(fl::onStopped);
+        }
+    }
+
+    /** Stop immediately. No transcript is sent. */
+    public void cancel() {
+        synchronized (lock) {
+            startWhenReady = false;
+            stopRequested = true;
+            abortRequested = true;
+            listener = null;
+        }
+    }
+
+    /** Free the model and all native memory. */
+    public void release() {
+        Thread mt;
+        Thread w;
+        synchronized (lock) {
+            released = true;
+            startWhenReady = false;
+            stopRequested = true;
+            abortRequested = true;
+            listener = null;
+            w = worker;
+            mt = modelThread;
+        }
+        if (w != null) {
+            try {
+                w.join(800);
+            } catch (InterruptedException ignore) {
+            }
+        }
+        if (mt != null) {
+            try {
+                mt.join(1500);
+            } catch (InterruptedException ignore) {
+            }
+        }
+        releaseEngines();
+    }
+
+    // ---------- Model setup ----------
+
+    private void loadModel() {
+        try {
+            ensureModelFiles();
+            buildEngines();
+        } catch (Throwable t) {
+            Log.e(TAG, "Could not load offline speech model", t);
+            final String message = "Offline speech model could not load. Reinstall the app and try again.";
+            main.post(() -> finishLoading(message));
+            return;
+        }
+        main.post(() -> finishLoading(null));
+    }
+
+    private void finishLoading(String error) {
+        boolean startNow = false;
+        boolean doRelease = false;
+        Listener errListener = null;
+        synchronized (lock) {
+            preparing = false;
+            if (released) {
+                doRelease = true;
+                startWhenReady = false;
+            } else if (error != null) {
+                modelError = error;
+                startWhenReady = false;
+                errListener = listener;
+                listener = null;
+            } else {
+                modelReady = true;
+                startNow = startWhenReady;
+                startWhenReady = false;
+            }
+        }
+        if (doRelease) {
+            releaseEngines();
+            return;
+        }
+        if (errListener != null) {
+            final Listener fl = errListener;
+            final String em = error;
+            fl.onError(em);
+            return;
+        }
+        if (startNow) {
+            startWorker();
+        }
+    }
+
+    private File modelDir() {
+        return new File(ctx.getFilesDir(), MODEL_DIR_NAME);
+    }
+
+    private static String fileNameOf(String assetPath) {
+        int i = assetPath.lastIndexOf('/');
+        return i >= 0 ? assetPath.substring(i + 1) : assetPath;
+    }
+
+    private boolean filesOk(File dir) {
+        for (String asset : ASSET_FILES) {
+            File f = new File(dir, fileNameOf(asset));
+            if (!f.isFile() || f.length() <= 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void ensureModelFiles() throws IOException {
+        synchronized (MODEL_LOCK) {
+            File dir = modelDir();
+            File marker = new File(dir, ".ready");
+            if (marker.isFile() && filesOk(dir)) {
+                return;
+            }
+            if (!dir.exists() && !dir.mkdirs()) {
+                throw new IOException("Could not create model folder");
+            }
+            AssetManager am = ctx.getAssets();
+            byte[] buf = new byte[64 * 1024];
+            for (String asset : ASSET_FILES) {
+                String name = fileNameOf(asset);
+                File out = new File(dir, name);
+                File tmp = new File(dir, name + ".tmp");
+                try (InputStream in = am.open(asset);
+                     OutputStream os = new FileOutputStream(tmp)) {
+                    int r;
+                    while ((r = in.read(buf)) != -1) {
+                        os.write(buf, 0, r);
+                    }
+                }
+                if (out.exists() && !out.delete()) {
+                    throw new IOException("Could not replace " + name);
+                }
+                if (!tmp.renameTo(out)) {
+                    throw new IOException("Could not save " + name);
+                }
+            }
+            try (FileOutputStream m = new FileOutputStream(marker)) {
+                m.write(1);
+            }
+        }
+    }
+
+    private void buildEngines() {
+        File dir = modelDir();
+        String encoder = new File(dir, ENCODER_FILE).getAbsolutePath();
+        String decoder = new File(dir, DECODER_FILE).getAbsolutePath();
+        String joiner = new File(dir, JOINER_FILE).getAbsolutePath();
+        String tokens = new File(dir, TOKENS_FILE).getAbsolutePath();
+        String silero = new File(dir, VAD_FILE).getAbsolutePath();
+
+        OnlineTransducerModelConfig transducer = new OnlineTransducerModelConfig();
+        transducer.setEncoder(encoder);
+        transducer.setDecoder(decoder);
+        transducer.setJoiner(joiner);
+
+        OnlineModelConfig modelConfig = new OnlineModelConfig();
+        modelConfig.setTransducer(transducer);
+        modelConfig.setTokens(tokens);
+        modelConfig.setNumThreads(2);
+        modelConfig.setProvider("cpu");
+        modelConfig.setModelType("zipformer");
+        modelConfig.setDebug(false);
+
+        // Fast trailing-silence endpointing: end after about 0.3 s of silence once speech started.
+        EndpointConfig endpoint = new EndpointConfig();
+        endpoint.setRule1(new EndpointRule(true, 0.55f, 0.0f));
+        endpoint.setRule2(new EndpointRule(true, 0.30f, 0.0f));
+        endpoint.setRule3(new EndpointRule(false, 0.0f, (MAX_UTTERANCE_MS / 1000f) + 2.0f));
+
+        FeatureConfig featureConfig = new FeatureConfig();
+        featureConfig.setSampleRate(SAMPLE_RATE);
+        featureConfig.setFeatureDim(80);
+        featureConfig.setDither(0.0f);
+
+        OnlineRecognizerConfig config = new OnlineRecognizerConfig();
+        config.setFeatConfig(featureConfig);
+        config.setModelConfig(modelConfig);
+        config.setEndpointConfig(endpoint);
+        config.setEnableEndpoint(true);
+        config.setDecodingMethod("greedy_search");
+        config.setMaxActivePaths(4);
+
+        SileroVadModelConfig sileroConfig = new SileroVadModelConfig();
+        sileroConfig.setModel(silero);
+        sileroConfig.setThreshold(0.5f);
+        sileroConfig.setMinSilenceDuration(0.25f);
+        sileroConfig.setMinSpeechDuration(0.20f);
+        sileroConfig.setWindowSize(FRAME_SAMPLES);
+        sileroConfig.setMaxSpeechDuration(MAX_UTTERANCE_MS / 1000f);
+
+        VadModelConfig vadConfig = new VadModelConfig();
+        vadConfig.setSileroVadModelConfig(sileroConfig);
+        vadConfig.setSampleRate(SAMPLE_RATE);
+        vadConfig.setNumThreads(1);
+        vadConfig.setProvider("cpu");
+        vadConfig.setDebug(false);
+
+        OnlineRecognizer r = new OnlineRecognizer(null, config);
+        Vad v;
+        try {
+            v = new Vad(null, vadConfig);
+        } catch (Throwable t) {
+            try {
+                r.release();
+            } catch (Exception ignore) {
+            }
+            throw t;
+        }
+        synchronized (lock) {
+            if (released) {
+                try {
+                    r.release();
+                } catch (Exception ignore) {
+                }
+                try {
+                    v.release();
+                } catch (Exception ignore) {
+                }
+                return;
+            }
+            recognizer = r;
+            vad = v;
+        }
+    }
+
+    private void releaseEngines() {
+        OnlineRecognizer r;
+        Vad v;
+        synchronized (lock) {
+            r = recognizer;
+            v = vad;
+            recognizer = null;
+            vad = null;
+            modelReady = false;
+        }
+        if (r != null) {
+            try {
+                r.release();
+            } catch (Exception ignore) {
+            }
+        }
+        if (v != null) {
+            try {
+                v.release();
+            } catch (Exception ignore) {
+            }
+        }
+    }
+
+    // ---------- Audio capture and recognition ----------
+
+    private void startWorker() {
+        synchronized (lock) {
+            if (released || running || recognizer == null || vad == null) {
+                return;
+            }
+            running = true;
+            stopRequested = false;
+            abortRequested = false;
+            worker = new Thread(this::runAudio, "SkySttAudio");
+            worker.start();
+        }
+    }
+
+    private void runAudio() {
+        final Listener l = listener;
+        final OnlineRecognizer recog = recognizer;
+        final Vad vadEngine = vad;
+
+        AudioRecord rec = null;
+        NoiseSuppressor ns = null;
+        AcousticEchoCanceler aec = null;
+        OnlineStream stream = null;
+        boolean finalEmitted = false;
+        boolean errorReported = false;
+        String errorMessage = null;
+
+        try {
+            if (recog == null || vadEngine == null) {
+                throw new IllegalStateException("Speech model is not ready");
+            }
+            int minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            AudioFormat format = new AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                    .build();
+            rec = new AudioRecord.Builder()
+                    .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(Math.max(minBuf * 2, FRAME_SAMPLES * 2 * 8))
+                    .build();
+            if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
+                throw new IllegalStateException("Microphone is busy");
+            }
+
+            // Attach the phone's hardware noise reduction and echo cancellation to this session.
+            int sessionId = rec.getAudioSessionId();
+            try {
+                if (NoiseSuppressor.isAvailable()) {
+                    ns = NoiseSuppressor.create(sessionId);
+                    if (ns != null) {
+                        ns.setEnabled(true);
+                    }
+                }
+            } catch (Exception e) {
+                ns = null;
+            }
+            try {
+                if (AcousticEchoCanceler.isAvailable()) {
+                    aec = AcousticEchoCanceler.create(sessionId);
+                    if (aec != null) {
+                        aec.setEnabled(true);
+                    }
+                }
+            } catch (Exception e) {
+                aec = null;
+            }
+
+            rec.startRecording();
+            if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                throw new IllegalStateException("Could not start the microphone");
+            }
+            stream = recog.createStream("");
+            if (l != null) {
+                main.post(l::onReady);
+            }
+
+            short[] pcm = new short[FRAME_SAMPLES];
+            float[] tail = new float[TAIL_MS * SAMPLE_RATE / 1000];
+            ArrayDeque<float[]> preRoll = new ArrayDeque<>();
+            boolean inUtterance = false;
+            long lastSpeechAt = 0L;
+            long utteranceStart = 0L;
+            long lastPartialAt = 0L;
+            String lastPartialText = "";
+
+            while (true) {
+                if (abortRequested) {
+                    break;
+                }
+                int n = rec.read(pcm, 0, FRAME_SAMPLES);
+                if (n <= 0) {
+                    if (n == AudioRecord.ERROR_DEAD_OBJECT) {
+                        throw new IllegalStateException("Microphone stopped");
+                    }
+                    if (n == AudioRecord.ERROR_INVALID_OPERATION
+                            || n == AudioRecord.ERROR_BAD_VALUE
+                            || n == AudioRecord.ERROR) {
+                        throw new IllegalStateException("Microphone read failed");
+                    }
+                    continue;
+                }
+                if (abortRequested) {
+                    break;
+                }
+                float[] samples = new float[n];
+                for (int i = 0; i < n; i++) {
+                    samples[i] = pcm[i] / 32768.0f;
+                }
+                long now = SystemClock.uptimeMillis();
+
+                if (resetUtterance) {
+                    resetUtterance = false;
+                    if (inUtterance) {
+                        inUtterance = false;
+                        lastPartialText = "";
+                        recog.reset(stream);
+                        preRoll.clear();
+                    }
+                }
+
+                // Silero VAD acts as the noise gate.
+                vadEngine.acceptWaveform(samples);
+                boolean speech = vadEngine.isSpeechDetected();
+                drainVadSegments(vadEngine);
+                if (speech) {
+                    lastSpeechAt = now;
+                }
+
+                if (!inUtterance) {
+                    preRoll.addLast(samples);
+                    while (preRoll.size() > PRE_ROLL_FRAMES) {
+                        preRoll.removeFirst();
+                    }
+                    if (stopRequested) {
+                        break;
+                    }
+                    if (speech) {
+                        inUtterance = true;
+                        utteranceStart = now;
+                        lastSpeechAt = now;
+                        lastPartialText = "";
+                        for (float[] f : preRoll) {
+                            stream.acceptWaveform(f, SAMPLE_RATE);
+                        }
+                        preRoll.clear();
+                        decodeReady(recog, stream);
+                        String text = resultText(recog, stream);
+                        if (!wakeMode && !text.isEmpty()) {
+                            lastPartialText = text;
+                            lastPartialAt = now;
+                            emitPartial(l, text);
+                        }
+                    }
+                    continue;
+                }
+
+                // Inside an utterance: feed the speech and the short silence tail to the recognizer.
+                stream.acceptWaveform(samples, SAMPLE_RATE);
+                decodeReady(recog, stream);
+                String text = resultText(recog, stream);
+                if (!wakeMode && !text.isEmpty() && !text.equals(lastPartialText)
+                        && (now - lastPartialAt) >= PARTIAL_MIN_MS) {
+                    lastPartialText = text;
+                    lastPartialAt = now;
+                    emitPartial(l, text);
+                }
+
+                boolean endpoint = recog.isEndpoint(stream);
+                boolean silenceEnd = !speech && (now - lastSpeechAt) >= END_SILENCE_MS;
+                boolean maxLength = (now - utteranceStart) >= MAX_UTTERANCE_MS;
+                if (stopRequested || endpoint || silenceEnd || maxLength) {
+                    // Flush the last tokens, then emit the final transcript.
+                    stream.acceptWaveform(tail, SAMPLE_RATE);
+                    decodeReady(recog, stream);
+                    String finalText = resultText(recog, stream);
+                    inUtterance = false;
+                    lastPartialText = "";
+                    recog.reset(stream);
+                    preRoll.clear();
+                    if (wakeMode) {
+                        String wakeCmd = finalText.isEmpty() ? null : extractWakeCommand(finalText);
+                        if (wakeCmd == null) {
+                            // Not the wake phrase. Keep listening for it.
+                            if (stopRequested) {
+                                break;
+                            }
+                            continue;
+                        }
+                        wakeMode = false;
+                        emitWake(l, wakeCmd);
+                        if (wakeCmd.isEmpty()) {
+                            // Wake word alone: keep the same session and listen for the command.
+                            lastPartialText = "";
+                            continue;
+                        }
+                        finalEmitted = true;
+                        emitFinal(l, wakeCmd);
+                        break;
+                    }
+                    if (!finalText.isEmpty()) {
+                        finalEmitted = true;
+                        emitFinal(l, finalText);
+                        break;
+                    }
+                    if (stopRequested) {
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "Offline speech input failed", t);
+            errorReported = true;
+            errorMessage = friendlyError(t);
+        } finally {
+            closeResources(rec, ns, aec, stream);
+        }
+
+        boolean notifyStopped = false;
+        Listener stopListener = null;
+        synchronized (lock) {
+            running = false;
+            worker = null;
+            wakeMode = false;
+            resetUtterance = false;
+            if (errorReported) {
+                listener = null;
+            } else if (!abortRequested && !finalEmitted) {
+                stopListener = listener;
+                listener = null;
+                notifyStopped = true;
+            } else {
+                listener = null;
+            }
+        }
+        if (errorReported) {
+            emitError(l, errorMessage);
+        } else if (notifyStopped && stopListener != null) {
+            final Listener fl = stopListener;
+            main.post(fl::onStopped);
+        }
+    }
+
+    private static void decodeReady(OnlineRecognizer recog, OnlineStream stream) {
+        int guard = 0;
+        while (recog.isReady(stream) && guard++ < 64) {
+            recog.decode(stream);
+        }
+    }
+
+    private static String resultText(OnlineRecognizer recog, OnlineStream stream) {
+        try {
+            OnlineRecognizerResult r = recog.getResult(stream);
+            if (r == null || r.getText() == null) {
+                return "";
+            }
+            return r.getText().trim();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private static void drainVadSegments(Vad vad) {
+        try {
+            while (!vad.empty()) {
+                vad.pop();
+            }
+        } catch (Exception ignore) {
+        }
+    }
+
+    private void emitPartial(Listener l, String text) {
+        if (l != null) {
+            main.post(() -> l.onPartial(text));
+        }
+    }
+
+    private void emitFinal(Listener l, String text) {
+        if (l != null) {
+            main.post(() -> l.onFinal(text));
+        }
+    }
+
+    private void emitError(Listener l, String message) {
+        if (l != null) {
+            main.post(() -> l.onError(message));
+        }
+    }
+
+    private void emitWake(Listener l, String command) {
+        if (l != null) {
+            main.post(() -> l.onWake(command));
+        }
+    }
+
+    /** Returns the words after the wake phrase, "" if the wake phrase is alone, or null if absent. */
+    static String extractWakeCommand(String text) {
+        if (text == null) {
+            return null;
+        }
+        String low = text.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
+        if (low.isEmpty()) {
+            return null;
+        }
+        for (String p : WAKE_PHRASES) {
+            if (low.equals(p)) {
+                return "";
+            }
+            if (low.startsWith(p + " ")) {
+                return low.substring(p.length()).trim();
+            }
+        }
+        return null;
+    }
+
+    private static void closeResources(AudioRecord rec, NoiseSuppressor ns,
+                                       AcousticEchoCanceler aec, OnlineStream stream) {
+        if (rec != null) {
+            try {
+                if (rec.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+                    rec.stop();
+                }
+            } catch (Exception ignore) {
+            }
+            try {
+                rec.release();
+            } catch (Exception ignore) {
+            }
+        }
+        if (ns != null) {
+            try {
+                ns.setEnabled(false);
+            } catch (Exception ignore) {
+            }
+            try {
+                ns.release();
+            } catch (Exception ignore) {
+            }
+        }
+        if (aec != null) {
+            try {
+                aec.setEnabled(false);
+            } catch (Exception ignore) {
+            }
+            try {
+                aec.release();
+            } catch (Exception ignore) {
+            }
+        }
+        if (stream != null) {
+            try {
+                stream.release();
+            } catch (Exception ignore) {
+            }
+        }
+    }
+
+    private static String friendlyError(Throwable t) {
+        String msg = t.getMessage() == null ? "" : t.getMessage().toLowerCase();
+        if (msg.contains("busy") || msg.contains("microphone") || msg.contains("record")) {
+            return "Could not start the microphone. Close other apps that use it and try again.";
+        }
+        return "Offline speech could not start. Tap the mic and try again.";
+    }
+}

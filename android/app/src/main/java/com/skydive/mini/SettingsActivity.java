@@ -46,6 +46,7 @@ public class SettingsActivity extends Activity {
     private EditText etKey;
     private EditText etSttKey;
     private Switch swTts;
+    private Switch swWake;
     private SeekBar seekRate;
     private TextView lblRate;
     private TextView lblAcc;
@@ -67,6 +68,7 @@ public class SettingsActivity extends Activity {
         etKey = findViewById(R.id.etKey);
         etSttKey = findViewById(R.id.etSttKey);
         swTts = findViewById(R.id.swTts);
+        swWake = findViewById(R.id.swWake);
         seekRate = findViewById(R.id.seekRate);
         lblRate = findViewById(R.id.lblRate);
         lblAcc = findViewById(R.id.lblAcc);
@@ -141,6 +143,7 @@ public class SettingsActivity extends Activity {
         etKey.setText(prefs.apiKey());
         etSttKey.setText(prefs.sttApiKey());
         swTts.setChecked(prefs.ttsEnabled());
+        swWake.setChecked(prefs.wakeWordEnabled());
         seekRate.setProgress(Math.max(0, Math.min(100, Math.round((prefs.ttsRate() - 0.5f) * 100))));
         updateRateLabel();
         loading = false;
@@ -390,6 +393,7 @@ public class SettingsActivity extends Activity {
         int vPos = spinnerVoice.getSelectedItemPosition();
         String voiceLang = (vPos >= 0 && vPos < Prefs.VOICE_LANGS.length) ? Prefs.VOICE_LANGS[vPos][1] : "en-US";
         prefs.save(base, model, key, swTts.isChecked(), rate, voiceLang);
+        prefs.saveWakeWord(swWake.isChecked());
         prefs.saveSttKey(etSttKey.getText().toString());
         Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
         finish();

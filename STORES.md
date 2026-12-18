@@ -6,10 +6,10 @@ SkyPal is free for users. These stores cost no money to join. Do not pay for Goo
 
 | Store | Cost | File | Notes |
 | --- | --- | --- | --- |
-| Samsung Galaxy Store | Free | `SkyPal-v1.9.aab` or `SkyPal-v1.9.apk` | Needs a Samsung account. Good for Galaxy phones. |
-| Huawei AppGallery | Free | `SkyPal-v1.9.aab` or `SkyPal-v1.9.apk` | Needs a Huawei developer account. Good for Huawei phones. |
+| Samsung Galaxy Store | Free | `SkyPal-v2.1.aab` or `SkyPal-v2.1.apk` | Needs a Samsung account. Good for Galaxy phones. |
+| Huawei AppGallery | Free | `SkyPal-v2.1.aab` or `SkyPal-v2.1.apk` | Needs a Huawei developer account. Good for Huawei phones. |
 | F-Droid | Free | Source code | Open source apps only. SkyPal has no license file yet. Add an open-source license (for example MIT) before you submit. |
-| Own site (this repo) | Free | `SkyPal-v1.9.apk` | Live now. Use it in every store listing as the web link. |
+| Own site (this repo) | Free | `SkyPal-v2.1.apk` | Live now. Use it in every store listing as the web link. |
 
 Stores that cost money or are not a good fit now:
 

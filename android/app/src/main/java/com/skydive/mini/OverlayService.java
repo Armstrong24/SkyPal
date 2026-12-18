@@ -15,9 +15,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
@@ -31,7 +28,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.ArrayList;
 import java.util.Locale;
 
 /**
@@ -54,7 +50,7 @@ public class OverlayService extends Service {
     private Prefs prefs;
     private Brain brain;
     private ActionExecutor executor;
-    private CloudStt cloudStt;
+    private OfflineStt offlineStt;
 
     private WindowManager wm;
     private WindowManager.LayoutParams params;
@@ -66,15 +62,13 @@ public class OverlayService extends Service {
     private TextView pill;
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private SpeechRecognizer speech;
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private boolean listening = false;
     private boolean transcribing = false;
     private boolean busy = false;
     private boolean hidden = false;
-    private boolean retriedSpeech = false;
-    private int speechRetries = 0;
+    private boolean wakeActive = false;
     private String lastPartial = "";
     private int savedX = 0;
     private int savedY = 0;
@@ -96,12 +90,12 @@ public class OverlayService extends Service {
         prefs = new Prefs(this);
         executor = new ActionExecutor(this);
         brain = new Brain(this, prefs, executor);
-        cloudStt = new CloudStt(this, prefs);
+        offlineStt = new OfflineStt(this);
+        offlineStt.prepare();
         wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         startInForeground();
         showBubble();
         initTts();
-        initSpeech();
     }
 
     @Override
@@ -130,15 +124,9 @@ public class OverlayService extends Service {
         }
         main.removeCallbacksAndMessages(null);
         stopListeningQuiet();
-        if (cloudStt != null) {
-            cloudStt.cancel();
-        }
-        if (speech != null) {
-            try {
-                speech.destroy();
-            } catch (Exception ignore) {
-            }
-            speech = null;
+        if (offlineStt != null) {
+            offlineStt.cancel();
+            offlineStt.release();
         }
         if (tts != null) {
             try {
@@ -182,7 +170,7 @@ public class OverlayService extends Service {
                 : new Notification.Builder(this);
         b.setSmallIcon(R.drawable.ic_mic)
                 .setContentTitle("SkyPal floating bot is on")
-                .setContentText("Tap the bot to talk. Red = stop. Eye = hide.")
+                .setContentText("Tap the bot or say Hey SkyPal. Red = stop. Eye = hide.")
                 .setOngoing(true);
         Notification n = b.build();
         if (Build.VERSION.SDK_INT >= 29) {
@@ -292,7 +280,7 @@ public class OverlayService extends Service {
             stopSelf();
             return;
         }
-        main.postDelayed(() -> showPill("Tap the bot to talk. Red = stop. Eye = hide.", 3500), 200);
+        main.postDelayed(() -> showPill("Tap the bot or say \"Hey SkyPal\". Red = stop. Eye = hide.", 3500), 200);
     }
 
     private final class BubbleTouch implements View.OnTouchListener {
@@ -360,21 +348,8 @@ public class OverlayService extends Service {
             showPill("One moment…", 1200);
             return;
         }
-        if (transcribing) {
-            showPill("Transcribing…", 1200);
-            return;
-        }
         if (listening) {
-            if (cloudStt != null && cloudStt.isRecording()) {
-                transcribing = true;
-                cloudStt.stopAndTranscribe();
-                showPill("Transcribing…", 0);
-                updateControls();
-            } else {
-                stopListeningQuiet();
-                setBubbleListening(false);
-                showPill("Stopped. Tap the bot to talk.", 1800);
-            }
+            offlineStt.stop();
         } else {
             startListening();
         }
@@ -383,9 +358,6 @@ public class OverlayService extends Service {
     /** Red stop button: stop listening, stop the upload, stop talking, close the pill. */
     private void stopEverything() {
         stopListeningQuiet();
-        if (cloudStt != null) {
-            cloudStt.cancel();
-        }
         transcribing = false;
         busy = false;
         stopTts();
@@ -398,6 +370,7 @@ public class OverlayService extends Service {
             pill.setVisibility(View.GONE);
         }
         showPill("Stopped.", 1400);
+        resumeWakeSoon();
     }
 
     /** Eye button: fade the mic to a small dot. Tap the dot to show it again. */
@@ -474,7 +447,8 @@ public class OverlayService extends Service {
                 }
             }
         }
-        showPill("SkyPal is back. Tap the bot to talk.", 1600);
+        showPill("SkyPal is back. Tap the bot or say \"Hey SkyPal\".", 1600);
+        resumeWakeSoon();
     }
 
     private void updateControls() {
@@ -489,9 +463,6 @@ public class OverlayService extends Service {
 
     private void closeFloating() {
         stopListeningQuiet();
-        if (cloudStt != null) {
-            cloudStt.cancel();
-        }
         stopTts();
         removeFabDot();
         Toast.makeText(this, "Floating bot off.", Toast.LENGTH_SHORT).show();
@@ -517,194 +488,107 @@ public class OverlayService extends Service {
         }
     }
 
-    // ---------- Speech input ----------
+    // ---------- Speech input and wake word ----------
 
-    private void initSpeech() {
-        if (speech != null) {
-            try {
-                speech.destroy();
-            } catch (Exception ignore) {
-            }
-            speech = null;
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(getApplicationContext())) {
-            speech = null;
+    private final Runnable resumeWake = () -> maybeStartWake();
+
+    private void resumeWakeSoon() {
+        main.removeCallbacks(resumeWake);
+        main.postDelayed(resumeWake, 900);
+    }
+
+    private void maybeStartWake() {
+        if (hidden || busy || listening || transcribing || wakeActive) {
             return;
         }
-        try {
-            speech = SpeechRecognizer.createSpeechRecognizer(getApplicationContext());
-            speech.setRecognitionListener(new RecognitionListener() {
-                @Override
-                public void onReadyForSpeech(Bundle params) {
-                    showPill("Listening…", 0);
-                }
-
-                @Override
-                public void onBeginningOfSpeech() {
-                }
-
-                @Override
-                public void onRmsChanged(float rmsdB) {
-                }
-
-                @Override
-                public void onBufferReceived(byte[] buffer) {
-                }
-
-                @Override
-                public void onEndOfSpeech() {
-                }
-
-                @Override
-                public void onError(int error) {
-                    listening = false;
-                    setBubbleListening(false);
-                    String msg;
-                    switch (error) {
-                        case SpeechRecognizer.ERROR_NO_MATCH:
-                        case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
-                            if (!retriedSpeech) {
-                                retriedSpeech = true;
-                                showPill("I did not catch that. Listening again…", 0);
-                                main.postDelayed(() -> {
-                                    if (!busy && !listening) {
-                                        beginListening();
-                                    }
-                                }, 400);
-                                return;
-                            }
-                            if (!lastPartial.isEmpty()) {
-                                String t = lastPartial.trim();
-                                lastPartial = "";
-                                handleUser(t);
-                                return;
-                            }
-                            msg = "I did not catch that. Tap the mic and try again.";
-                            break;
-                        case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
-                            msg = "Microphone permission is needed. Open the app and allow it.";
-                            break;
-                        case SpeechRecognizer.ERROR_NETWORK:
-                        case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
-                        case SpeechRecognizer.ERROR_SERVER:
-                        case SpeechRecognizer.ERROR_SERVER_DISCONNECTED:
-                            if (speechRetries < 2) {
-                                speechRetries++;
-                                showPill("Speech service hiccup. Retrying…", 0);
-                                main.postDelayed(() -> {
-                                    if (!busy && !listening) {
-                                        beginListening();
-                                    }
-                                }, 800);
-                                return;
-                            }
-                            if (!lastPartial.isEmpty()) {
-                                String t = lastPartial.trim();
-                                lastPartial = "";
-                                handleUser(t);
-                                return;
-                            }
-                            msg = "Speech needs a network connection. Try again.";
-                            break;
-                        case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
-                            msg = "The speech service is busy. Tap the mic again.";
-                            break;
-                        default:
-                            msg = "Speech stopped (" + error + "). Tap the mic and try again.";
-                            break;
-                    }
-                    showPill(msg, 3500);
-                }
-
-                @Override
-                public void onResults(Bundle results) {
-                    ArrayList<String> list = results == null ? null
-                            : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    listening = false;
-                    setBubbleListening(false);
-                    if (list != null && !list.isEmpty()) {
-                        String text = list.get(0) == null ? "" : list.get(0).trim();
-                        lastPartial = "";
-                        if (!text.isEmpty()) {
-                            handleUser(text);
-                            return;
-                        }
-                    }
-                    showPill("I did not catch that. Tap the mic and try again.", 3500);
-                }
-
-                @Override
-                public void onPartialResults(Bundle partialResults) {
-                    ArrayList<String> list = partialResults == null ? null
-                            : partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (list != null && !list.isEmpty() && list.get(0) != null) {
-                        lastPartial = list.get(0).trim();
-                        showPill("“" + lastPartial + "”", 0);
-                    }
-                }
-
-                @Override
-                public void onEvent(int eventType, Bundle params) {
-                }
-            });
-        } catch (Exception e) {
-            speech = null;
+        if (prefs == null || !prefs.wakeWordEnabled()) {
+            return;
         }
-    }
-
-    private void startListening() {
-        retriedSpeech = false;
-        speechRetries = 0;
-        lastPartial = "";
-        if (cloudStt != null && cloudStt.isAvailable()) {
-            beginCloudListening();
-        } else {
-            beginListening();
-        }
-    }
-
-    private void beginCloudListening() {
-        if (busy || listening || transcribing) {
+        if (offlineStt == null || offlineStt.isActive()) {
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            showPill("Microphone permission is needed. Open the app and allow it.", 4000);
             return;
         }
-        stopTts();
-        listening = true;
-        setBubbleListening(true);
-                    showPill("Listening… tap the bot or the red stop button to stop", 0);
-        cloudStt.start(new CloudStt.Listener() {
-            @Override
-            public void onReady() {
+        wakeActive = true;
+        offlineStt.startWake(sttListener);
+    }
+
+    private final OfflineStt.Listener sttListener = new OfflineStt.Listener() {
+        @Override
+        public void onReady() {
+            if (listening) {
                 showPill("Listening… tap the bot or the red stop button to stop", 0);
             }
+        }
 
-            @Override
-            public void onTranscribed(String text) {
-                listening = false;
-                transcribing = false;
-                setBubbleListening(false);
-                if (text != null && !text.isEmpty()) {
-                    handleUser(text);
-                } else {
-                    showPill("I did not catch that. Tap the mic and try again.", 3500);
-                }
+        @Override
+        public void onWake(String command) {
+            wakeActive = false;
+            listening = true;
+            setBubbleListening(true);
+            if (command == null || command.trim().isEmpty()) {
+                showPill("Listening…", 0);
             }
+        }
 
-            @Override
-            public void onError(String message) {
-                listening = false;
-                transcribing = false;
-                setBubbleListening(false);
-                showPill(message, 4000);
+        @Override
+        public void onPartial(String text) {
+            if (!listening || text == null || text.isEmpty()) {
+                return;
             }
-        });
+            lastPartial = text;
+            showPill("“" + text + "”", 0);
+        }
+
+        @Override
+        public void onFinal(String text) {
+            listening = false;
+            transcribing = false;
+            wakeActive = false;
+            lastPartial = "";
+            setBubbleListening(false);
+            String clean = text == null ? "" : text.trim();
+            if (!clean.isEmpty()) {
+                handleUser(clean);
+            } else {
+                showPill("I did not catch that. Tap the mic and try again.", 3500);
+                resumeWakeSoon();
+            }
+        }
+
+        @Override
+        public void onStopped() {
+            listening = false;
+            transcribing = false;
+            wakeActive = false;
+            lastPartial = "";
+            setBubbleListening(false);
+            if (!busy) {
+                showPill("Stopped. Tap the bot to talk.", 1800);
+            }
+            resumeWakeSoon();
+        }
+
+        @Override
+        public void onError(String message) {
+            listening = false;
+            transcribing = false;
+            wakeActive = false;
+            lastPartial = "";
+            setBubbleListening(false);
+            showPill(message == null ? "Offline speech could not start. Tap the mic and try again." : message, 4000);
+            resumeWakeSoon();
+        }
+    };
+
+    private void startListening() {
+        lastPartial = "";
+        beginListening();
     }
 
     private void beginListening() {
-        if (busy || listening || transcribing) {
+        if (busy || listening) {
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -712,45 +596,26 @@ public class OverlayService extends Service {
             return;
         }
         stopTts();
-        initSpeech();
-        if (speech == null) {
-            showPill("Speech recognition is not available on this phone.", 4000);
+        main.removeCallbacks(resumeWake);
+        boolean wakeWasActive = wakeActive;
+        wakeActive = false;
+        listening = true;
+        setBubbleListening(true);
+        if (wakeWasActive || (offlineStt != null && offlineStt.isActive())) {
+            showPill("Listening…", 0);
+            offlineStt.focusCommand();
             return;
         }
-        String lang = prefs.voiceLang();
-        if (lang == null || lang.isEmpty()) {
-            lang = Locale.getDefault().toLanguageTag();
-        }
-        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
-        i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2200);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800);
-        try {
-            speech.startListening(i);
-            listening = true;
-            setBubbleListening(true);
-            showPill("Listening…", 0);
-        } catch (Exception e) {
-            listening = false;
-            setBubbleListening(false);
-            showPill("Could not start the microphone. Tap the mic and try again.", 3500);
-        }
+        showPill("Starting offline speech…", 0);
+        offlineStt.start(sttListener);
     }
 
     private void stopListeningQuiet() {
-        if (speech != null) {
-            try {
-                speech.stopListening();
-                speech.cancel();
-            } catch (Exception ignore) {
-            }
+        main.removeCallbacks(resumeWake);
+        if (offlineStt != null) {
+            offlineStt.cancel();
         }
+        wakeActive = false;
         listening = false;
         updateControls();
     }
@@ -772,6 +637,7 @@ public class OverlayService extends Service {
             updateControls();
             speak(reply);
             showPill(reply, 6000);
+            resumeWakeSoon();
         });
     }
 

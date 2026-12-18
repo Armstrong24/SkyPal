@@ -11,9 +11,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.util.TypedValue;
 import android.view.KeyEvent;
@@ -26,7 +23,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.util.ArrayList;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -34,7 +30,7 @@ public class MainActivity extends Activity {
     private Prefs prefs;
     private Brain brain;
     private ActionExecutor executor;
-    private CloudStt cloudStt;
+    private OfflineStt offlineStt;
 
     private LinearLayout transcript;
     private ScrollView scroll;
@@ -43,14 +39,11 @@ public class MainActivity extends Activity {
     private ImageButton btnMic;
     private ImageButton btnSend;
 
-    private SpeechRecognizer speech;
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private boolean listening = false;
     private boolean busy = false;
     private String lastPartial = "";
-    private boolean retriedSpeech = false;
-    private int speechRetries = 0;
     private boolean startAfterPermission = false;
     private boolean pendingOverlayStart = false;
     private boolean pendingAudioForOverlay = false;
@@ -63,7 +56,7 @@ public class MainActivity extends Activity {
         prefs = new Prefs(this);
         executor = new ActionExecutor(this);
         brain = new Brain(this, prefs, executor);
-        cloudStt = new CloudStt(this, prefs);
+        offlineStt = new OfflineStt(this);
 
         transcript = findViewById(R.id.transcript);
         scroll = findViewById(R.id.scroll);
@@ -89,9 +82,8 @@ public class MainActivity extends Activity {
         });
 
         initTts();
-        initSpeech();
 
-        addBubble("Hi, I am SkyPal. Tap the bot to turn on the floating bot. It stays at the top of your screen when you open other apps. Tap it and tell me what to do. Try: \"Search for cats on YouTube\", \"Message Alex on WhatsApp saying I am late\", or \"Open calculator and 12 times 8\".", false);
+        addBubble("Hi, I am SkyPal. Tap the bot to turn on the floating bot. It stays at the top of your screen when you open other apps. When it is on, say \"Hey SkyPal\" to start talking, or tap it. Try: \"Navigate to Connaught Place\", \"Message Alex on WhatsApp saying I am late\", or \"Play cats on YouTube\".", false);
         if (prefs.apiKey().isEmpty()) {
             addBubble("Phone actions work now with no key. For questions, open Settings and paste a free Groq, Gemini, or OpenRouter key.", false);
         }
@@ -166,212 +158,78 @@ public class MainActivity extends Activity {
 
     // ---------- Speech input ----------
 
-    private void initSpeech() {
-        if (speech != null) {
-            try {
-                speech.destroy();
-            } catch (Exception ignore) {
-            }
-            speech = null;
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(getApplicationContext())) {
-            speech = null;
-            return;
-        }
-        try {
-            speech = SpeechRecognizer.createSpeechRecognizer(getApplicationContext());
-            speech.setRecognitionListener(new RecognitionListener() {
-                @Override
-                public void onReadyForSpeech(Bundle params) {
-                    setStatus("Listening…");
-                }
-
-                @Override
-                public void onBeginningOfSpeech() {
-                }
-
-                @Override
-                public void onRmsChanged(float rmsdB) {
-                }
-
-                @Override
-                public void onBufferReceived(byte[] buffer) {
-                }
-
-                @Override
-                public void onEndOfSpeech() {
-                }
-
-                @Override
-                public void onError(int error) {
-                    resetListening();
-                    String msg;
-                    switch (error) {
-                        case SpeechRecognizer.ERROR_NO_MATCH:
-                        case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
-                            if (!lastPartial.isEmpty()) {
-                                String t = lastPartial.trim();
-                                lastPartial = "";
-                                handleUser(t);
-                                return;
-                            }
-                            msg = "I did not catch that. Tap the mic and try again.";
-                            break;
-                        case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
-                            msg = "Microphone permission is needed to listen.";
-                            break;
-                        case SpeechRecognizer.ERROR_NETWORK:
-                        case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
-                        case SpeechRecognizer.ERROR_SERVER:
-                        case SpeechRecognizer.ERROR_SERVER_DISCONNECTED:
-                            // Save the last partial text so the user loses less.
-                            msg = "Speech recognition needs a network connection. Type below instead.";
-                            break;
-                        case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
-                            msg = "The speech recognizer is busy. Try again in a moment.";
-                            break;
-                        default:
-                            msg = "Speech recognition stopped (" + error + "). Tap the mic and try again, or type below.";
-                            break;
-                    }
-                    setStatus(msg);
-                }
-
-                @Override
-                public void onResults(Bundle results) {
-                    ArrayList<String> list = results == null ? null
-                            : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    resetListening();
-                    if (list != null && !list.isEmpty()) {
-                        String text = list.get(0) == null ? "" : list.get(0).trim();
-                        lastPartial = "";
-                        if (!text.isEmpty()) {
-                            handleUser(text);
-                            return;
-                        }
-                    }
-                    setStatus("I did not catch that. Tap the mic and try again.");
-                }
-
-                @Override
-                public void onPartialResults(Bundle partialResults) {
-                    ArrayList<String> list = partialResults == null ? null
-                            : partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (list != null && !list.isEmpty() && list.get(0) != null) {
-                        lastPartial = list.get(0).trim();
-                        setStatus("“" + lastPartial + "”");
-                    }
-                }
-
-                @Override
-                public void onEvent(int eventType, Bundle params) {
-                }
-            });
-        } catch (Exception e) {
-            speech = null;
-        }
-    }
-
     private void startListening() {
         if (busy) {
             return;
         }
-        retriedSpeech = false;
-        speechRetries = 0;
-        if (cloudStt != null && cloudStt.isAvailable()) {
-            startCloudListening();
-            return;
-        }
-        stopTts();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             startAfterPermission = true;
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 100);
             return;
         }
-        initSpeech();
-        if (speech == null) {
-            setStatus("Speech recognition is not available on this phone. Type below instead.");
-            return;
-        }
-        String lang = prefs.voiceLang();
-        if (lang == null || lang.isEmpty()) {
-            lang = Locale.getDefault().toLanguageTag();
-        }
-        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang);
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
-        i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
-        // Listen longer so a normal sentence does not cut off.
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 3500);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2200);
-        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800);
-        // Keep partial results so the app can still hear mid-speech after a recycle.
-        // Keep partial results so the app can still hear mid-speech after a recycle.
-        try {
-            speech.startListening(i);
-            listening = true;
-                    btnMic.setBackgroundResource(R.drawable.bg_bot_listen);
-        setStatus("Listening… tap the bot to stop");
-        } catch (Exception e) {
-            resetListening();
-            setStatus("Could not start the microphone. Type below instead.");
-        }
-    }
-
-    private void stopListening() {
-        if (cloudStt != null && cloudStt.isRecording()) {
-            cloudStt.stopAndTranscribe();
-            setStatus("Transcribing…");
-            return;
-        }
-        if (speech != null) {
-            try {
-                speech.stopListening();
-            } catch (Exception ignore) {
-            }
-        }
-        resetListening();
-        setStatus("Tap the mic and speak");
-    }
-
-    private void startCloudListening() {
-        if (busy) {
-            return;
-        }
         stopTts();
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            startAfterPermission = true;
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 100);
-            return;
-        }
         listening = true;
+        lastPartial = "";
         btnMic.setBackgroundResource(R.drawable.bg_bot_listen);
-        setStatus("Listening… tap the bot to stop");
-        cloudStt.start(new CloudStt.Listener() {
+        setStatus("Starting offline speech…");
+        offlineStt.start(new OfflineStt.Listener() {
             @Override
             public void onReady() {
-                setStatus("Listening… tap the bot to stop");
+                if (listening) {
+                    setStatus("Listening… tap the mic to stop");
+                }
             }
 
             @Override
-            public void onTranscribed(String text) {
+            public void onPartial(String text) {
+                if (!listening || text == null || text.isEmpty()) {
+                    return;
+                }
+                lastPartial = text;
+                setStatus("“" + text + "”");
+            }
+
+            @Override
+            public void onFinal(String text) {
                 resetListening();
-                if (text != null && !text.isEmpty()) {
-                    handleUser(text);
+                lastPartial = "";
+                String clean = text == null ? "" : text.trim();
+                if (!clean.isEmpty()) {
+                    handleUser(clean);
                 } else {
                     setStatus("I did not catch that. Tap the mic and try again.");
                 }
             }
 
             @Override
+            public void onStopped() {
+                resetListening();
+                lastPartial = "";
+                setStatus("Tap the mic and speak");
+            }
+
+            @Override
             public void onError(String message) {
                 resetListening();
-                setStatus(message);
+                lastPartial = "";
+                setStatus(message == null ? "Offline speech could not start. Tap the mic and try again." : message);
             }
         });
+    }
+
+    private void stopListening() {
+        if (offlineStt.isActive()) {
+            setStatus("Stopping…");
+            offlineStt.stop();
+        } else {
+            resetListening();
+        }
+    }
+
+    private void cancelListening() {
+        offlineStt.cancel();
+        resetListening();
+        lastPartial = "";
     }
 
     private void resetListening() {
@@ -421,7 +279,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignore) {
         }
         if (listening) {
-            stopListening();
+            cancelListening();
         }
         handleUser(text);
     }
@@ -431,7 +289,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (listening) {
-            stopListening();
+            cancelListening();
         }
         stopTts();
         addBubble(text, true);
@@ -518,16 +376,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (cloudStt != null) {
-            cloudStt.cancel();
-        }
-        if (speech != null) {
-            try {
-                speech.stopListening();
-            } catch (Exception ignore) {
-            }
-            speech.destroy();
-            speech = null;
+        if (offlineStt != null) {
+            offlineStt.cancel();
+            offlineStt.release();
         }
         if (tts != null) {
             try {

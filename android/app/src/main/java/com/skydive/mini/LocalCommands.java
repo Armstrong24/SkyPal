@@ -37,6 +37,12 @@ public class LocalCommands {
     private static final Pattern WA_MSG_ON = Pattern.compile("^(?:message|text)\\s+(.+?)\\s+(?:on|in|via)\\s+(?:whatsapp|wa)\\b(?:\\s+(?:saying|that\\s+says|with(?:\\s+the)?\\s+message|message))?\\s+(.+)$");
     private static final Pattern WA_SEND_TO = Pattern.compile("^send\\s+(.+?)\\s+to\\s+(.+?)\\s+(?:on|in|via)\\s+(?:whatsapp|wa)\\b$");
     private static final Pattern WA_SHORT = Pattern.compile("^(?:whatsapp|wa)\\s+(.+?)\\s+(.+)$");
+    private static final Pattern MAPS_NAV = Pattern.compile("^(?:navigate|drive|take\\s+me|take\\s+us|head|walk)\\s+to\\s+(.+)$");
+    private static final Pattern MAPS_DIRECTIONS = Pattern.compile("^(?:directions|route|way)\\s+to\\s+(.+)$");
+    private static final Pattern MAPS_ON = Pattern.compile("^(?:show|find|search(?:\\s+for)?|open)\\s+(.+?)\\s+(?:on|in)\\s+(?:google\\s+)?maps$");
+    private static final Pattern MAPS_NEARBY = Pattern.compile("^(?:find|search(?:\\s+for)?|show(?:\\s+me)?|where\\s+is|locate|get)\\s+(?:the\\s+)?(?:nearest|closest|nearby)\\s+(.+)$");
+    private static final Pattern MAPS_NEARME = Pattern.compile("^(?:find|search(?:\\s+for)?|show(?:\\s+me)?|locate|get)\\s+(.+?)\\s+(?:near\\s+me|nearby|around\\s+me|close\\s+by)$");
+    private static final Pattern MAPS_NEARME2 = Pattern.compile("^(?:find|search(?:\\s+for)?|show(?:\\s+me)?|locate|get)\\s+(.+?)\\s+near\\s+(.+)$");
 
     private static JSONObject args(Object... kv) {
         try {
@@ -56,7 +62,7 @@ public class LocalCommands {
             return null;
         }
         String t = raw.trim().toLowerCase(Locale.ROOT);
-        t = t.replaceAll("^(?:hey|ok|okay|yo)\\s+(?:skydive|sky dive|dive|assistant)[,\\s]+", "");
+        t = t.replaceAll("^(?:hey|ok|okay|yo|hi|hello)\\s+(?:skypal|sky pal|skydive|sky dive|dive|assistant)[,\\s]+", "");
         t = t.replaceAll("[\\?!\\.]+$", "").replaceAll("\\s+", " ").trim();
         if (t.isEmpty()) {
             return null;
@@ -95,7 +101,7 @@ public class LocalCommands {
             return null;
         }
         String t = raw.trim().toLowerCase(Locale.ROOT);
-        t = t.replaceAll("^(?:hey|ok|okay|yo)\\s+(?:skydive|sky dive|dive|assistant)[,\\s]+", "");
+        t = t.replaceAll("^(?:hey|ok|okay|yo|hi|hello)\\s+(?:skypal|sky pal|skydive|sky dive|dive|assistant)[,\\s]+", "");
         t = t.replaceAll("[\\?!\\.]+$", "").replaceAll("\\s+", " ").trim();
         if (t.isEmpty()) {
             return null;
@@ -104,7 +110,7 @@ public class LocalCommands {
 
         // Help
         if (t.matches("help|what can you do|who are you|what are you")) {
-            return "I am SkyPal. I can open apps, search the web, set alarms and timers, open the dialer, open messages, control volume and music, toggle the flashlight, do simple math, and read or tap your screen. For questions, add a free API key in Settings.";
+            return "I am SkyPal. Say \"Hey SkyPal\" when the floating bot is on, or tap it. I can open apps, navigate on Google Maps, search YouTube and the web, set alarms and timers, control volume and music, toggle the flashlight, fill forms without pressing send, and read or tap your screen. Questions use a free API key in Settings.";
         }
 
         // Flashlight
@@ -130,6 +136,32 @@ public class LocalCommands {
         String math = MathEval.trySolve(t);
         if (math != null) {
             return math;
+        }
+
+        // Maps: navigation and nearby places, with no key and no cloud wait.
+        m = MAPS_NAV.matcher(t);
+        if (m.matches()) {
+            return ex.maps(m.group(1).trim(), true);
+        }
+        m = MAPS_DIRECTIONS.matcher(t);
+        if (m.matches()) {
+            return ex.maps(m.group(1).trim(), true);
+        }
+        m = MAPS_NEARBY.matcher(t);
+        if (m.matches()) {
+            return ex.maps(m.group(1).trim(), false);
+        }
+        m = MAPS_NEARME.matcher(t);
+        if (m.matches()) {
+            return ex.maps(m.group(1).trim() + " near me", false);
+        }
+        m = MAPS_NEARME2.matcher(t);
+        if (m.matches()) {
+            return ex.maps(m.group(1).trim() + " near " + m.group(2).trim(), false);
+        }
+        m = MAPS_ON.matcher(t);
+        if (m.matches()) {
+            return ex.maps(m.group(1).trim(), false);
         }
 
         // Timer
@@ -255,7 +287,7 @@ public class LocalCommands {
                 if (!ScreenService.isRunning()) {
                     return ScreenService.OFF_MSG;
                 }
-                return ex.execute("tap_text", args("text", target));
+                return ex.execute("tap_text", args("text", target, "allow_dangerous", true));
             }
         }
 

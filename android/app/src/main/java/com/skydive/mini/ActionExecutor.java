@@ -84,6 +84,16 @@ public class ActionExecutor {
                 "text"));
         arr.put(tool("scroll_screen", "Scroll the current phone screen up or down.",
                 props("direction", enumStr("Which way to scroll", "down", "up")), "direction"));
+        arr.put(tool("swipe_screen", "Swipe the current screen. Use left or right for reels and video feeds, up or down to browse.",
+                props("direction", enumStr("Which way to swipe", "left", "right", "up", "down")), "direction"));
+        arr.put(tool("navigate", "Show a place on Google Maps or start directions to it.",
+                props("destination", str("Place, address or search words"),
+                        "directions", bool("Optional. true to start navigation, false to just show it on the map. Default true.")),
+                "destination"));
+        arr.put(tool("fill_form", "Fill text boxes on the current screen with given values. Never taps Send, Submit, Pay or any final button.",
+                props("fields", fieldsParam()), "fields"));
+        arr.put(tool("wait", "Wait a short time for an app or page to load.",
+                props("ms", integer("Milliseconds to wait, 100 to 3000")), "ms"));
         arr.put(tool("whatsapp", "Open a WhatsApp chat with a phone number and a ready message. The user taps send.",
                 props("number", str("Phone number with country code, digits only"),
                         "message", str("Text of the message")),
@@ -134,6 +144,22 @@ public class ActionExecutor {
         }
     }
 
+    private static JSONObject fieldsParam() {
+        try {
+            JSONObject item = new JSONObject()
+                    .put("type", "object")
+                    .put("properties", new JSONObject()
+                            .put("field", str("Label, hint or placeholder of the text box"))
+                            .put("value", str("Text to type in the box")));
+            return new JSONObject()
+                    .put("type", "array")
+                    .put("description", "List of boxes to fill")
+                    .put("items", item);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
     private static JSONObject tool(String name, String desc, JSONObject props, String... required) {
         try {
             JSONObject params = new JSONObject().put("type", "object").put("properties", props);
@@ -151,6 +177,9 @@ public class ActionExecutor {
 
     /** Runs an action. Safe to call from a background thread; the work is moved to the main thread. */
     public String execute(String name, JSONObject args) {
+        if ("wait".equals(name)) {
+            return waitMs(args == null ? 600 : args.optInt("ms", 600));
+        }
         if (Looper.myLooper() == Looper.getMainLooper()) {
             return run(name, args);
         }
@@ -201,12 +230,25 @@ public class ActionExecutor {
                     String s = ScreenService.getScreenText();
                     return s == null ? ScreenService.OFF_MSG : s;
                 }
-                case "tap_text":
-                    return ScreenService.clickText(a.optString("text"));
+                case "tap_text": {
+                    String q = a.optString("text");
+                    if (isDangerousTap(q) && !a.optBoolean("allow_dangerous", false)) {
+                        return "I did not tap \"" + q + "\". Send, submit, pay, buy, order, confirm, delete and post buttons are left for you to tap.";
+                    }
+                    return ScreenService.clickText(q);
+                }
                 case "type_text":
                     return ScreenService.typeText(a.optString("text"), a.optString("field", ""), a.optBoolean("submit", false));
                 case "scroll_screen":
                     return ScreenService.scroll(a.optString("direction"));
+                case "swipe_screen":
+                    return ScreenService.swipe(a.optString("direction"));
+                case "navigate":
+                    return maps(a.optString("destination"), a.optBoolean("directions", true));
+                case "fill_form":
+                    return ScreenService.fillForm(a.optJSONArray("fields"));
+                case "wait":
+                    return waitMs(a.optInt("ms", 600));
                 case "whatsapp":
                     return whatsapp(a.optString("number"), a.optString("message"));
                 case "screen_action":
@@ -224,6 +266,80 @@ public class ActionExecutor {
         return s == null ? "" : s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim();
     }
 
+    private static final String[] DANGEROUS_WORDS = {
+            "send", "submit", "pay", "payment", "buy", "purchase", "order", "confirm",
+            "delete", "remove", "post", "publish", "checkout", "transfer", "book"
+    };
+
+    /** True for buttons that send, pay, order or delete. The AI must leave these for the user. */
+    private static boolean isDangerousTap(String query) {
+        String q = normalize(query);
+        if (q.isEmpty()) {
+            return false;
+        }
+        for (String token : q.split(" ")) {
+            for (String w : DANGEROUS_WORDS) {
+                if (token.equals(w)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Opens Google Maps for navigation or a place search. Falls back to the web map. */
+    public String maps(String destination, boolean directions) {
+        String dest = destination == null ? "" : destination.trim();
+        if (dest.isEmpty()) {
+            return "No place was given.";
+        }
+        String encoded = Uri.encode(dest);
+        PackageManager pm = act.getPackageManager();
+        try {
+            if (directions) {
+                Intent nav = new Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + encoded));
+                nav.setPackage("com.google.android.apps.maps");
+                nav.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (nav.resolveActivity(pm) != null) {
+                    act.startActivity(nav);
+                    return "Starting navigation to " + dest + ".";
+                }
+            }
+            Intent geo = new Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + encoded));
+            geo.setPackage("com.google.android.apps.maps");
+            geo.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (geo.resolveActivity(pm) != null) {
+                act.startActivity(geo);
+                if (directions) {
+                    String web = "https://www.google.com/maps/dir/?api=1&destination=" + encoded;
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(web));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    act.startActivity(i);
+                    return "Opening directions to " + dest + " on Google Maps.";
+                }
+                return "Showing " + dest + " on Google Maps.";
+            }
+            String web = (directions
+                    ? "https://www.google.com/maps/dir/?api=1&destination="
+                    : "https://www.google.com/maps/search/?api=1&query=") + encoded;
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(web));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            act.startActivity(i);
+            return (directions ? "Opening directions to " : "Showing ") + dest + " on the map.";
+        } catch (Exception e) {
+            return "Could not open Maps.";
+        }
+    }
+
+    public String waitMs(int ms) {
+        int t = Math.max(100, Math.min(3000, ms));
+        try {
+            Thread.sleep(t);
+        } catch (InterruptedException ignore) {
+        }
+        return "Waited " + t + " ms.";
+    }
+
     private static String alias(String n) {
         switch (n) {
             case "browser":
@@ -239,6 +355,19 @@ public class ActionExecutor {
             case "app store":
             case "google play":
                 return "play store";
+            case "google maps":
+            case "google map":
+            case "maps":
+            case "map":
+                return "maps";
+            case "yt":
+                return "youtube";
+            case "wa":
+                return "whatsapp";
+            case "insta":
+                return "instagram";
+            case "fb":
+                return "facebook";
             default:
                 return n;
         }

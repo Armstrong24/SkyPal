@@ -8,10 +8,16 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.DisplayMetrics;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -477,6 +483,206 @@ public class ScreenService extends AccessibilityService {
             }
         }
         return null;
+    }
+
+    /** Swipes the screen. Use left or right for reels, shorts and video feeds. */
+    public static String swipe(String direction) {
+        final ScreenService s = instance;
+        if (s == null) {
+            return OFF_MSG;
+        }
+        String d = direction == null ? "" : direction.trim().toLowerCase(Locale.ROOT);
+        final float dx;
+        final float dy;
+        switch (d) {
+            case "left":
+                dx = -1f;
+                dy = 0f;
+                break;
+            case "right":
+                dx = 1f;
+                dy = 0f;
+                break;
+            case "up":
+                dx = 0f;
+                dy = -1f;
+                break;
+            case "down":
+                dx = 0f;
+                dy = 1f;
+                break;
+            default:
+                return "Unknown swipe direction: " + direction;
+        }
+        final String[] result = {null};
+        final CountDownLatch latch = new CountDownLatch(1);
+        Runnable work = () -> {
+            try {
+                DisplayMetrics dm = s.getResources().getDisplayMetrics();
+                float cx = dm.widthPixels / 2f;
+                float cy = dm.heightPixels / 2f;
+                float spanX = dm.widthPixels * 0.32f;
+                float spanY = dm.heightPixels * 0.28f;
+                Path path = new Path();
+                path.moveTo(cx - dx * spanX, cy - dy * spanY);
+                path.lineTo(cx + dx * spanX, cy + dy * spanY);
+                GestureDescription.StrokeDescription stroke =
+                        new GestureDescription.StrokeDescription(path, 0, 220);
+                GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
+                boolean ok = s.dispatchGesture(gesture, null, null);
+                result[0] = ok ? "Swiped " + d + "." : "Could not swipe the screen.";
+            } catch (Exception e) {
+                result[0] = "Could not swipe: " + e.getMessage();
+            } finally {
+                latch.countDown();
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            work.run();
+            return result[0];
+        }
+        Handler h = s.mainHandler;
+        if (h == null) {
+            return "Screen control is not ready.";
+        }
+        h.post(work);
+        try {
+            latch.await(4, TimeUnit.SECONDS);
+        } catch (InterruptedException ignore) {
+        }
+        return result[0] != null ? result[0] : "Swipe took too long.";
+    }
+
+    /** Fills visible text boxes on the current screen. It never taps a send or submit button. */
+    public static String fillForm(final JSONArray fields) {
+        final ScreenService s = instance;
+        if (s == null) {
+            return OFF_MSG;
+        }
+        if (fields == null || fields.length() == 0) {
+            return "No form fields were given.";
+        }
+        final String[] result = {null};
+        final CountDownLatch latch = new CountDownLatch(1);
+        Runnable work = () -> {
+            try {
+                result[0] = doFillForm(s, fields);
+            } catch (Exception e) {
+                result[0] = "Could not fill the form: " + e.getMessage();
+            } finally {
+                latch.countDown();
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            work.run();
+            return result[0];
+        }
+        Handler h = s.mainHandler;
+        if (h == null) {
+            return "Screen control is not ready.";
+        }
+        h.post(work);
+        try {
+            latch.await(10, TimeUnit.SECONDS);
+        } catch (InterruptedException ignore) {
+        }
+        return result[0] != null ? result[0] : "Filling the form took too long.";
+    }
+
+    private static String doFillForm(ScreenService s, JSONArray fields) {
+        AccessibilityNodeInfo root = s.getRootInActiveWindow();
+        if (root == null) {
+            return "I cannot see the screen right now.";
+        }
+        List<AccessibilityNodeInfo> boxes = new ArrayList<>();
+        collectEditables(root, boxes, 0);
+        if (boxes.isEmpty()) {
+            return "I could not find any text boxes on the screen.";
+        }
+        boolean[] used = new boolean[boxes.size()];
+        int filled = 0;
+        StringBuilder missing = new StringBuilder();
+        for (int i = 0; i < fields.length(); i++) {
+            JSONObject item = fields.optJSONObject(i);
+            if (item == null) {
+                continue;
+            }
+            String label = item.optString("field", "").trim();
+            String value = item.optString("value", "");
+            AccessibilityNodeInfo target = null;
+            for (int b = 0; b < boxes.size(); b++) {
+                if (!used[b] && !label.isEmpty() && nodeMatches(boxes.get(b), label)) {
+                    target = boxes.get(b);
+                    used[b] = true;
+                    break;
+                }
+            }
+            if (target == null) {
+                for (int b = 0; b < boxes.size(); b++) {
+                    if (!used[b]) {
+                        target = boxes.get(b);
+                        used[b] = true;
+                        break;
+                    }
+                }
+            }
+            if (target == null) {
+                if (missing.length() > 0) {
+                    missing.append(", ");
+                }
+                missing.append(label.isEmpty() ? ("box " + (i + 1)) : label);
+                continue;
+            }
+            try {
+                target.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+            } catch (Exception ignore) {
+            }
+            Bundle args = new Bundle();
+            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
+            if (target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                filled++;
+            }
+            try {
+                Thread.sleep(120);
+            } catch (InterruptedException ignore) {
+            }
+        }
+        String msg = "Filled " + filled + " of " + fields.length() + " boxes.";
+        if (missing.length() > 0) {
+            msg += " No empty box was left for: " + missing + ".";
+        }
+        return msg + " I did not tap Send, Submit or any final button.";
+    }
+
+    private static void collectEditables(AccessibilityNodeInfo node, List<AccessibilityNodeInfo> out, int depth) {
+        if (node == null || depth > 40 || out.size() > 40) {
+            return;
+        }
+        if (node.isEditable() && node.isVisibleToUser()) {
+            out.add(node);
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            collectEditables(node.getChild(i), out, depth + 1);
+        }
+    }
+
+    private static boolean nodeMatches(AccessibilityNodeInfo node, String q) {
+        String query = q.replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT);
+        String[] vals = new String[3];
+        vals[0] = node.getText() == null ? "" : node.getText().toString();
+        vals[1] = node.getContentDescription() == null ? "" : node.getContentDescription().toString();
+        try {
+            vals[2] = node.getHintText() == null ? "" : node.getHintText().toString();
+        } catch (Exception ignore) {
+            vals[2] = "";
+        }
+        for (String v : vals) {
+            String n = v.replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT);
+            if (!n.isEmpty() && (n.equals(query) || n.contains(query) || query.contains(n))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Runs a global navigation action: back, home, recents or notifications. */
