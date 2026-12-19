@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
         }
 
         if (Intent.ACTION_ASSIST.equals(getIntent().getAction())) {
+            getIntent().setAction(null);
             new Handler(Looper.getMainLooper()).postDelayed(this::requestFloatingMic, 450);
         }
     }
@@ -108,6 +109,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         if (Intent.ACTION_ASSIST.equals(intent.getAction())) {
+            intent.setAction(null);
             requestFloatingMic();
         }
     }
@@ -151,7 +153,8 @@ public class MainActivity extends Activity {
                             setStatus("Could not open the permission screen. Open phone Settings, then Apps, then SkyPal.");
                         }
                     })
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton("Cancel", (d, w) -> pendingOverlayStart = false)
+                    .setOnCancelListener(d -> pendingOverlayStart = false)
                     .show();
             return;
         }
@@ -163,7 +166,6 @@ public class MainActivity extends Activity {
             return;
         }
         setStatus("Floating bot is on. Tap the face at the top of the screen to talk. Use the red stop button to stop and the eye button to hide.");
-        moveTaskToBack(true);
     }
 
     // ---------- Speech input ----------

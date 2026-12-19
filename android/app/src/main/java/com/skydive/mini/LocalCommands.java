@@ -161,6 +161,12 @@ public class LocalCommands {
             return "Today is " + new SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(new Date()) + ".";
         }
 
+        // Freedive phone tools: unit conversions, world clock, battery, storage, uptime, Android version.
+        String builtIn = ex.localAnswer(t);
+        if (builtIn != null) {
+            return builtIn;
+        }
+
         // Simple math, answered on the phone with no key.
         String math = MathEval.trySolve(t);
         if (math != null) {

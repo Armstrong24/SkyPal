@@ -21,8 +21,8 @@ public class Brain {
         void onReply(String reply, long ms);
     }
 
-    /** The AI can think for 3 seconds at most for each step. After that, the step fails fast. */
-    public static final long THINK_MS = 3000L;
+    /** The AI can think for 12 seconds at most for each step. After that, the step fails fast. */
+    public static final long THINK_MS = 12000L;
 
     private static final String SYSTEM_PROMPT =
             "You are SkyPal, a fast voice agent that controls an Android phone for the user. "
@@ -189,7 +189,7 @@ public class Brain {
     }
 
     /**
-     * Calls the AI service with a hard 3 second deadline for each step.
+     * Calls the AI service with a hard 12 second deadline for each step.
      * Retries once, and only for a bad tool call or a rate limit. It never waits on a timeout.
      */
     private JSONObject chatWithRetry(List<JSONObject> msgs, String key, JSONArray tools, int step) throws Exception {

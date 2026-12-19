@@ -67,10 +67,10 @@ public final class OfflineStt {
     private static final int END_SILENCE_MS = 1100;
     private static final int TAIL_MS = 300; // zero padding to flush the last tokens
     private static final int MAX_UTTERANCE_MS = 20000;
-    // Cloud speech and offline speech run at the same time. The cloud words win when they
-    // arrive inside this short grace window; after that, the offline words are used at once.
-    private static final int CLOUD_GRACE_OFFLINE_MS = 1500;
-    private static final int CLOUD_GRACE_EMPTY_MS = 3000;
+    // Cloud speech (Groq Whisper) and offline speech run at the same time. The cloud words win
+    // when they arrive inside this grace window; after that, the offline words are used at once.
+    private static final int CLOUD_GRACE_OFFLINE_MS = 4500;
+    private static final int CLOUD_GRACE_EMPTY_MS = 6000;
 
     private static final String[] WAKE_PHRASES = {
             "hey sky pal", "hey skypal", "hi sky pal", "hi skypal",
@@ -78,13 +78,12 @@ public final class OfflineStt {
             "ok sky pal", "ok skypal", "sky pal", "skypal"
     };
 
-    private static final String MODEL_DIR_NAME = "stt-models-v2";
-    private static final String OLD_MODEL_DIR_NAME = "stt-models-v1";
-    // Streaming Zipformer fine-tuned on Indian-accented English (Svarah WER 27.96% with int8
-    // greedy search, against 41.03% for the older LibriSpeech-only model).
-    private static final String ENCODER_FILE = "encoder-epoch-10-avg-5-chunk-64-left-256.int8.onnx";
-    private static final String DECODER_FILE = "decoder-epoch-10-avg-5-chunk-64-left-256.int8.onnx";
-    private static final String JOINER_FILE = "joiner-epoch-10-avg-5-chunk-64-left-256.int8.onnx";
+    private static final String MODEL_DIR_NAME = "stt-models-v3";
+    private static final String[] OLD_MODEL_DIR_NAMES = {"stt-models-v1", "stt-models-v2"};
+    // The proven streaming Zipformer from earlier versions. It loads fast on the phone.
+    private static final String ENCODER_FILE = "encoder-epoch-99-avg-1.int8.onnx";
+    private static final String DECODER_FILE = "decoder-epoch-99-avg-1.onnx";
+    private static final String JOINER_FILE = "joiner-epoch-99-avg-1.int8.onnx";
     private static final String TOKENS_FILE = "tokens.txt";
     private static final String VAD_FILE = "silero_vad.onnx";
     private static final String[] ASSET_FILES = {
@@ -264,7 +263,9 @@ public final class OfflineStt {
 
     private void loadModel() {
         try {
-            deleteRecursive(new File(ctx.getFilesDir(), OLD_MODEL_DIR_NAME));
+            for (String old : OLD_MODEL_DIR_NAMES) {
+                deleteRecursive(new File(ctx.getFilesDir(), old));
+            }
             ensureModelFiles();
             buildEngines();
         } catch (Throwable t) {

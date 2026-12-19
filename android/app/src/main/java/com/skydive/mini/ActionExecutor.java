@@ -287,6 +287,11 @@ public class ActionExecutor {
         return false;
     }
 
+    /** Answers local phone questions (unit changes, world clock, battery, storage). */
+    public String localAnswer(String text) {
+        return LocalAnswers.answer(act, text);
+    }
+
     /** Opens Google Maps for navigation or a place search. Falls back to the web map. */
     public String maps(String destination, boolean directions) {
         String dest = destination == null ? "" : destination.trim();
