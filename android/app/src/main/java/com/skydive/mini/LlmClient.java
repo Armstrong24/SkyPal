@@ -117,7 +117,7 @@ public class LlmClient {
         }
         conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         conn.setRequestProperty("Accept", "application/json");
-        conn.setRequestProperty("User-Agent", "SkyPal/2.5 (Android)");
+        conn.setRequestProperty("User-Agent", "SkyPal/2.6 (Android)");
         conn.setRequestProperty("Authorization", "Bearer " + key);
         if (base.contains("openrouter.ai")) {
             conn.setRequestProperty("HTTP-Referer", "https://skydive.local");
@@ -235,7 +235,7 @@ public class LlmClient {
         conn.setConnectTimeout(20000);
         conn.setReadTimeout(30000);
         conn.setRequestProperty("Accept", "application/json");
-        conn.setRequestProperty("User-Agent", "SkyPal/2.5 (Android)");
+        conn.setRequestProperty("User-Agent", "SkyPal/2.6 (Android)");
         conn.setRequestProperty("Authorization", "Bearer " + key);
         if (baseForHeaders != null && baseForHeaders.contains("openrouter.ai")) {
             conn.setRequestProperty("HTTP-Referer", "https://skydive.local");

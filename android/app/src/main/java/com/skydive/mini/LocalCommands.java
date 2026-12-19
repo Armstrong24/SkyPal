@@ -56,6 +56,33 @@ public class LocalCommands {
         }
     }
 
+    /**
+     * Fixes common speech-to-text slips (for example "whats app", "you tube") and accepts a few
+     * Hindi-English spoken commands written in Latin letters (for example "whatsapp kholo").
+     * Only local command matching uses this text; the AI still gets the original words.
+     */
+    static String normalizeSpeech(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String t = raw.trim().toLowerCase(Locale.ROOT);
+        t = t.replaceAll("^(?:please|plz)\\s+", "").replaceAll("\\s+(?:please|plz)$", "").trim();
+        t = t.replaceAll("\\bwhat'?s\\s*app\\b|\\bwhats\\s+app\\b|\\bwats?app\\b|\\bwhatsap\\b|\\bwhat\\s*sap\\b", "whatsapp");
+        t = t.replaceAll("\\byou\\s*tube\\b|\\byou\\s+two\\b|\\byu\\s*tube\\b", "youtube");
+        t = t.replaceAll("\\binsta\\s*gram\\b", "instagram");
+        t = t.replaceAll("\\bgoogle\\s+map\\b", "google maps");
+        // Hindi-English commands in Latin letters.
+        t = t.replaceAll("^(?:youtube|yt)\\s+(?:par|pe|mein)\\s+(.+?)\\s+(?:chalao|chala\\s+do|play\\s+karo|bajao|baja\\s+do|dikhao)$", "search youtube for $1");
+        t = t.replaceAll("^(?:youtube|yt)\\s+(?:search\\s+karo|dhundho|dhundo)\\s+(.+)$", "search youtube for $1");
+        t = t.replaceAll("^(.+?)\\s+(?:kholo|khol\\s+do|kholiye|open\\s+karo|open\\s+kar\\s+do|chalu\\s+karo)$", "open $1");
+        t = t.replaceAll("^(?:flashlight|torch)\\s+(on|off)\\s+(?:karo|kar\\s+do)$", "turn $1 flashlight");
+        t = t.replaceAll("^(?:volume|aawaz|awaaz|sound)\\s+(?:badhao|badha\\s+do|up\\s+karo|tez\\s+karo)$", "turn volume up");
+        t = t.replaceAll("^(?:volume|aawaz|awaaz|sound)\\s+(?:kam\\s+karo|ghata\\s+do|down\\s+karo|kam\\s+kar\\s+do)$", "turn volume down");
+        t = t.replaceAll("^(?:search|dhundho|dhundo|khojo)\\s+(?:karo\\s+)?(.+)$", "search $1");
+        t = t.replaceAll("^(.+?)\\s+(?:search\\s+karo|dhundho|dhundo)$", "search $1");
+        return t.replaceAll("\\s+", " ").trim();
+    }
+
     /** Returns {contact, message} if the text asks to send a WhatsApp message to a contact by name, else null. */
     public static String[] parseWhatsAppContact(String raw) {
         if (raw == null) {
@@ -64,6 +91,7 @@ public class LocalCommands {
         String t = raw.trim().toLowerCase(Locale.ROOT);
         t = t.replaceAll("^(?:(?:hey|hi|hello|ok|okay|yo)[,\\s]+)?(?:sky\\s*pal|sky\\s*pall|sky\\s*paul|skypal|skydive|sky\\s*dive|dive|assistant)\\b[,\\s.:!-]*", "");
         t = t.replaceAll("[\\?!\\.]+$", "").replaceAll("\\s+", " ").trim();
+        t = normalizeSpeech(t);
         if (t.isEmpty()) {
             return null;
         }
@@ -103,6 +131,7 @@ public class LocalCommands {
         String t = raw.trim().toLowerCase(Locale.ROOT);
         t = t.replaceAll("^(?:(?:hey|hi|hello|ok|okay|yo)[,\\s]+)?(?:sky\\s*pal|sky\\s*pall|sky\\s*paul|skypal|skydive|sky\\s*dive|dive|assistant)\\b[,\\s.:!-]*", "");
         t = t.replaceAll("[\\?!\\.]+$", "").replaceAll("\\s+", " ").trim();
+        t = normalizeSpeech(t);
         if (t.isEmpty()) {
             return null;
         }

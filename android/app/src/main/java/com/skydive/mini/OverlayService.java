@@ -549,7 +549,7 @@ public class OverlayService extends Service {
         @Override
         public void onReady() {
             if (listening) {
-                showPill("Listening… tap the bot or the red stop button to stop", 0);
+                showPill("Listening… finish your command, then pause. Tap the red button to finish now.", 0);
             }
         }
 

@@ -26,8 +26,10 @@ public final class GroqWhisper {
     private static final String URL_TEXT = "https://api.groq.com/openai/v1/audio/transcriptions";
     private static final String MODEL = "whisper-large-v3-turbo";
     private static final String PROMPT =
-            "SkyPal voice commands in English. Example words: Hey SkyPal, WhatsApp, YouTube, "
-                    + "Google Maps, navigate to, set a timer, open the flashlight, play music.";
+            "SkyPal voice commands in English, often with an Indian accent. Words may mix Hindi and "
+                    + "English: kholo, chalao, band karo, bhejo, dhundho. Example words: Hey SkyPal, "
+                    + "WhatsApp, YouTube, Google Maps, Paytm, PhonePe, Zomato, Swiggy, Instagram, "
+                    + "navigate to, set a timer for 10 minutes, open the flashlight, play music.";
 
     private GroqWhisper() {
     }
@@ -49,8 +51,8 @@ public final class GroqWhisper {
             conn.setDoOutput(true);
             // Short timeouts: a slow network must not freeze the bot. On error the caller
             // uses the offline words, which are ready at the same time.
-            conn.setConnectTimeout(1200);
-            conn.setReadTimeout(2500);
+            conn.setConnectTimeout(1500);
+            conn.setReadTimeout(3000);
             conn.setRequestProperty("Authorization", "Bearer " + key);
             String boundary = "----SkyPalBoundary" + System.currentTimeMillis();
             conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);

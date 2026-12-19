@@ -186,7 +186,7 @@ public class MainActivity extends Activity {
             @Override
             public void onReady() {
                 if (listening) {
-                    setStatus("Listening… tap the mic to stop");
+                    setStatus("Listening… speak your full command, then pause. Tap the mic to finish now.");
                 }
             }
 

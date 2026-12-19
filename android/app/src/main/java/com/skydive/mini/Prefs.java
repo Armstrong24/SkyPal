@@ -82,7 +82,7 @@ public class Prefs {
 
     /** Language tag for speech input. Empty string means use the phone language. */
     public String voiceLang() {
-        return sp.getString("voice_lang", "en-US");
+        return sp.getString("voice_lang", "en-IN");
     }
 
     public void save(String baseUrl, String model, String apiKey, boolean tts, float rate, String voiceLang) {

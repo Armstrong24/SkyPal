@@ -59,15 +59,18 @@ public final class OfflineStt {
 
     private static final int SAMPLE_RATE = 16000;
     private static final int FRAME_SAMPLES = 512; // 32 ms at 16 kHz, also the Silero VAD window
-    private static final int PRE_ROLL_FRAMES = 12; // about 0.38 s before speech starts
-    private static final int PARTIAL_MIN_MS = 60;
-    private static final int END_SILENCE_MS = 260; // extra trailing silence after VAD speech ends
-    private static final int TAIL_MS = 240; // zero padding to flush the last tokens
-    private static final int MAX_UTTERANCE_MS = 12000;
+    private static final int PRE_ROLL_FRAMES = 16; // about 0.5 s before speech starts, so the first word is kept
+    private static final int PARTIAL_MIN_MS = 80;
+    // Wait after the last speech frame before the command runs. A short pause in the middle of a
+    // sentence must not cut the command, so the bot waits about 1.1 s of silence. Tap the mic or
+    // the red stop button to finish at once.
+    private static final int END_SILENCE_MS = 1100;
+    private static final int TAIL_MS = 300; // zero padding to flush the last tokens
+    private static final int MAX_UTTERANCE_MS = 20000;
     // Cloud speech and offline speech run at the same time. The cloud words win when they
     // arrive inside this short grace window; after that, the offline words are used at once.
-    private static final int CLOUD_GRACE_OFFLINE_MS = 1600;
-    private static final int CLOUD_GRACE_EMPTY_MS = 2800;
+    private static final int CLOUD_GRACE_OFFLINE_MS = 1500;
+    private static final int CLOUD_GRACE_EMPTY_MS = 3000;
 
     private static final String[] WAKE_PHRASES = {
             "hey sky pal", "hey skypal", "hi sky pal", "hi skypal",
@@ -75,10 +78,13 @@ public final class OfflineStt {
             "ok sky pal", "ok skypal", "sky pal", "skypal"
     };
 
-    private static final String MODEL_DIR_NAME = "stt-models-v1";
-    private static final String ENCODER_FILE = "encoder-epoch-99-avg-1.int8.onnx";
-    private static final String DECODER_FILE = "decoder-epoch-99-avg-1.onnx";
-    private static final String JOINER_FILE = "joiner-epoch-99-avg-1.int8.onnx";
+    private static final String MODEL_DIR_NAME = "stt-models-v2";
+    private static final String OLD_MODEL_DIR_NAME = "stt-models-v1";
+    // Streaming Zipformer fine-tuned on Indian-accented English (Svarah WER 27.96% with int8
+    // greedy search, against 41.03% for the older LibriSpeech-only model).
+    private static final String ENCODER_FILE = "encoder-epoch-10-avg-5-chunk-64-left-256.int8.onnx";
+    private static final String DECODER_FILE = "decoder-epoch-10-avg-5-chunk-64-left-256.int8.onnx";
+    private static final String JOINER_FILE = "joiner-epoch-10-avg-5-chunk-64-left-256.int8.onnx";
     private static final String TOKENS_FILE = "tokens.txt";
     private static final String VAD_FILE = "silero_vad.onnx";
     private static final String[] ASSET_FILES = {
@@ -258,6 +264,7 @@ public final class OfflineStt {
 
     private void loadModel() {
         try {
+            deleteRecursive(new File(ctx.getFilesDir(), OLD_MODEL_DIR_NAME));
             ensureModelFiles();
             buildEngines();
         } catch (Throwable t) {
@@ -380,10 +387,11 @@ public final class OfflineStt {
         modelConfig.setModelType("zipformer");
         modelConfig.setDebug(false);
 
-        // Fast trailing-silence endpointing: end after about 0.3 s of silence once speech started.
+        // Patient trailing-silence endpointing: a short pause in the middle of a command must not
+        // end it. The command finishes after a full second of silence, or when the user taps stop.
         EndpointConfig endpoint = new EndpointConfig();
-        endpoint.setRule1(new EndpointRule(true, 0.55f, 0.0f));
-        endpoint.setRule2(new EndpointRule(true, 0.25f, 0.0f));
+        endpoint.setRule1(new EndpointRule(true, 1.6f, 0.4f));
+        endpoint.setRule2(new EndpointRule(true, 1.1f, 0.0f));
         endpoint.setRule3(new EndpointRule(false, 0.0f, (MAX_UTTERANCE_MS / 1000f) + 2.0f));
 
         FeatureConfig featureConfig = new FeatureConfig();
@@ -401,9 +409,9 @@ public final class OfflineStt {
 
         SileroVadModelConfig sileroConfig = new SileroVadModelConfig();
         sileroConfig.setModel(silero);
-        sileroConfig.setThreshold(0.5f);
-        sileroConfig.setMinSilenceDuration(0.18f);
-        sileroConfig.setMinSpeechDuration(0.15f);
+        sileroConfig.setThreshold(0.45f);
+        sileroConfig.setMinSilenceDuration(0.7f);
+        sileroConfig.setMinSpeechDuration(0.2f);
         sileroConfig.setWindowSize(FRAME_SAMPLES);
         sileroConfig.setMaxSpeechDuration(MAX_UTTERANCE_MS / 1000f);
 
@@ -629,7 +637,7 @@ public final class OfflineStt {
                     // Flush the last tokens, then emit the final transcript.
                     stream.acceptWaveform(tail, SAMPLE_RATE);
                     decodeReady(recog, stream);
-                    String finalText = resultText(recog, stream);
+                    String finalText = cleanOfflineText(resultText(recog, stream));
                     byte[] pcmBytes = uttPcm.toByteArray();
                     uttPcm.reset();
                     inUtterance = false;
@@ -677,7 +685,10 @@ public final class OfflineStt {
                         if (!finalText.isEmpty()) {
                             emitPartial(l, finalText);
                         }
-                        int grace = finalText.isEmpty() ? CLOUD_GRACE_EMPTY_MS : CLOUD_GRACE_OFFLINE_MS;
+                        // The offline model has no digit tokens. When it shows a missing word marker,
+                        // wait longer for the cloud so numbers such as "10 minutes" come through.
+                        int grace = (finalText.isEmpty() || finalText.contains("\u2047"))
+                                ? CLOUD_GRACE_EMPTY_MS : CLOUD_GRACE_OFFLINE_MS;
                         String cloudText = transcribeCloud(pcmBytes, cloudKey, prefs.voiceLang(), grace);
                         if (cloudText != null && !cloudText.isEmpty()) {
                             finalText = cloudText;
@@ -783,6 +794,29 @@ public final class OfflineStt {
         } catch (Exception e) {
             return "";
         }
+    }
+
+    /** Removes the model's missing-word marker (U+2047) and extra spaces. */
+    private static String cleanOfflineText(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.replace("\u2047", " ").replaceAll("\\s+", " ").trim();
+    }
+
+    private static void deleteRecursive(File f) {
+        if (f == null || !f.exists()) {
+            return;
+        }
+        File[] kids = f.listFiles();
+        if (kids != null) {
+            for (File k : kids) {
+                deleteRecursive(k);
+            }
+        }
+        // Best effort: an old model folder frees space after an app update.
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
     }
 
     private static void drainVadSegments(Vad vad) {
