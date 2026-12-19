@@ -668,6 +668,65 @@ public class ActionExecutor {
     }
 
     /**
+     * Opens any app, taps a field such as Search, types the words and submits the search.
+     * Works on any app that has a visible Search box. Run on a background thread.
+     */
+    public String appSearch(String app, String control, String text) {
+        String appName = app == null ? "" : app.trim();
+        String ctl = control == null || control.trim().isEmpty() ? "search" : control.trim();
+        String q = text == null ? "" : text.trim();
+        if (appName.isEmpty() || q.isEmpty()) {
+            return "No app or search words were given.";
+        }
+        if (!ScreenService.isRunning()) {
+            return ScreenService.OFF_MSG;
+        }
+        String opened = openApp(appName);
+        if (!opened.startsWith("Opened")) {
+            return opened;
+        }
+        String shown = appName.substring(0, 1).toUpperCase(Locale.ROOT) + appName.substring(1);
+        try {
+            Thread.sleep(2600);
+        } catch (InterruptedException ignore) {
+        }
+        String typed = ScreenService.typeText(q, ctl, true);
+        if (typed == null) {
+            typed = "";
+        }
+        if (!typed.startsWith("Typed")) {
+            // Some apps open the Search page after a tap. Tap it, then type in the new box.
+            ScreenService.tapAny(ctl, "Search", "Search " + shown, "Search " + shown + ".in",
+                    "Search for products", "Search or type URL");
+            try {
+                Thread.sleep(800);
+            } catch (InterruptedException ignore) {
+            }
+            typed = ScreenService.typeText(q, "", true);
+            if (typed == null) {
+                typed = "";
+            }
+        }
+        String low = typed.toLowerCase(Locale.ROOT);
+        if (low.startsWith("typed the text and pressed enter")) {
+            return "I opened " + shown + ", tapped " + ctl + " and searched for " + q + ".";
+        }
+        if (low.startsWith("typed")) {
+            if (low.contains("pressing enter did not work")) {
+                boolean tapped = ScreenService.tapAny("search", "go", "submit");
+                if (tapped) {
+                    return "I opened " + shown + ", tapped " + ctl + " and searched for " + q + ".";
+                }
+            }
+            return "I opened " + shown + ", tapped " + ctl + " and typed " + q + ". Tap Search to see the results.";
+        }
+        if (low.startsWith("screen control")) {
+            return ScreenService.OFF_MSG;
+        }
+        return "I opened " + shown + ", but I could not find the " + ctl + " box. Please tap it and try again.";
+    }
+
+    /**
      * Opens the calculator and taps the keys for the expression on the real screen.
      * Call from a background thread. Needs screen control (accessibility) to be on.
      */

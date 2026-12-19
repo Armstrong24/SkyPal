@@ -96,7 +96,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:background="@drawable/bg_input"
-            android:hint="openai/gpt-oss-120b"
+            android:hint="e.g. auto/coding:free or subq-savant-1.4"
             android:inputType="text"
             android:padding="14dp"
             android:textColor="@color/text"

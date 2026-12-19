@@ -5,8 +5,11 @@ import android.net.Uri;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -43,6 +46,26 @@ public class LocalCommands {
     private static final Pattern MAPS_NEARBY = Pattern.compile("^(?:find|search(?:\\s+for)?|show(?:\\s+me)?|where\\s+is|locate|get)\\s+(?:the\\s+)?(?:nearest|closest|nearby)\\s+(.+)$");
     private static final Pattern MAPS_NEARME = Pattern.compile("^(?:find|search(?:\\s+for)?|show(?:\\s+me)?|locate|get)\\s+(.+?)\\s+(?:near\\s+me|nearby|around\\s+me|close\\s+by)$");
     private static final Pattern MAPS_NEARME2 = Pattern.compile("^(?:find|search(?:\\s+for)?|show(?:\\s+me)?|locate|get)\\s+(.+?)\\s+near\\s+(.+)$");
+
+    // Any app search: "in Amazon tap on Search and type iPhone 16", "open Flipkart and search shoes".
+    private static final int CI = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+    private static final Pattern APP_TAP_TYPE_A = Pattern.compile(
+            "^(?:in|on)\\s+(?:the\\s+)?(.+?)[,\\s]+(?:tap|click|press)\\s+(?:on\\s+)?(?:the\\s+)?(.+?)(?:\\s+and\\s+|\\s*,\\s*(?:and\\s+)?|\\s+then\\s+)(?:type|enter|write|fill(?:\\s+in)?)\\s+(.+)$", CI);
+    private static final Pattern APP_TAP_TYPE_B = Pattern.compile(
+            "^(?:open|launch|start)\\s+(?:the\\s+)?(.+?)(?:\\s+app)?[,\\s]+(?:and\\s+)?(?:tap|click|press)\\s+(?:on\\s+)?(?:the\\s+)?(.+?)(?:\\s+and\\s+|\\s*,\\s*(?:and\\s+)?|\\s+then\\s+)(?:type|enter|write|fill(?:\\s+in)?)\\s+(.+)$", CI);
+    private static final Pattern APP_SEARCH_A = Pattern.compile(
+            "^(?:in|on)\\s+(?:the\\s+)?(.+?)[,\\s]+(?:search|find|look\\s+up)\\s+(?:for\\s+)?(.+)$", CI);
+    private static final Pattern APP_SEARCH_B = Pattern.compile(
+            "^(?:open|launch|start)\\s+(?:the\\s+)?(.+?)(?:\\s+app)?[,\\s]+(?:and\\s+)?(?:search|find|look\\s+up)\\s+(?:for\\s+)?(.+)$", CI);
+    private static final Pattern APP_SEARCH_C = Pattern.compile(
+            "^(?:search|find|look\\s+up)\\s+(?:for\\s+)?(.+?)\\s+(?:on|in)\\s+(.+)$", CI);
+    private static final Set<String> KNOWN_APPS = new HashSet<>(Arrays.asList(
+            "amazon", "flipkart", "myntra", "meesho", "ajio", "snapdeal", "nykaa", "swiggy", "zomato",
+            "blinkit", "zepto", "bigbasket", "jiomart", "dmart", "croma", "reliance digital", "vijay sales",
+            "play store", "google play", "youtube", "spotify", "instagram", "facebook", "whatsapp",
+            "telegram", "gmail", "maps", "google maps", "settings", "clock", "contacts", "phone",
+            "messages", "chrome", "browser", "camera", "gallery", "photos", "linkedin", "x", "twitter",
+            "reddit", "netflix", "hotstar", "prime video", "paytm", "phonepe", "google pay"));
 
     private static JSONObject args(Object... kv) {
         try {
@@ -81,6 +104,67 @@ public class LocalCommands {
         t = t.replaceAll("^(?:search|dhundho|dhundo|khojo)\\s+(?:karo\\s+)?(.+)$", "search $1");
         t = t.replaceAll("^(.+?)\\s+(?:search\\s+karo|dhundho|dhundo)$", "search $1");
         return t.replaceAll("\\s+", " ").trim();
+    }
+
+    /**
+     * Returns {app, field, words} for commands like "In Amazon tap on Search and type iPhone 16",
+     * "Open Flipkart and search shoes" or "search shoes on Myntra". Works for any app name.
+     * The words keep their case. Returns null when the text is not an app search command.
+     */
+    public static String[] parseAppSearch(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String t = raw.trim();
+        t = t.replaceAll("(?i)^(?:(?:hey|hi|hello|ok|okay|yo)[,\\s]+)?(?:sky\\s*pal|sky\\s*pall|sky\\s*paul|skypal|skydive|sky\\s*dive|dive|assistant)\\b[,\\s.:!-]*", "");
+        t = t.replaceAll("(?i)^(?:please|plz)\\s+", "").replaceAll("(?i)\\s+(?:please|plz)$", "").trim();
+        t = t.replaceAll("[?!.]+$", "").replaceAll("\\s+", " ").trim();
+        if (t.isEmpty()) {
+            return null;
+        }
+        Matcher m = APP_TAP_TYPE_A.matcher(t);
+        if (m.matches()) {
+            return cleanAppSearch(m.group(1), m.group(2), m.group(3));
+        }
+        m = APP_TAP_TYPE_B.matcher(t);
+        if (m.matches()) {
+            return cleanAppSearch(m.group(1), m.group(2), m.group(3));
+        }
+        m = APP_SEARCH_A.matcher(t);
+        if (m.matches()) {
+            return cleanAppSearch(m.group(1), "search", m.group(2));
+        }
+        m = APP_SEARCH_B.matcher(t);
+        if (m.matches()) {
+            return cleanAppSearch(m.group(1), "search", m.group(2));
+        }
+        m = APP_SEARCH_C.matcher(t);
+        if (m.matches()) {
+            String app = cleanAppName(m.group(2));
+            if (KNOWN_APPS.contains(app)) {
+                return cleanAppSearch(m.group(2), "search", m.group(1));
+            }
+        }
+        return null;
+    }
+
+    private static String cleanAppName(String raw) {
+        String s = raw == null ? "" : raw.trim().replaceAll("(?i)^the\\s+", "").replaceAll("(?i)\\s+app$", "").trim();
+        return s.toLowerCase(Locale.ROOT);
+    }
+
+    private static String[] cleanAppSearch(String appRaw, String controlRaw, String queryRaw) {
+        String app = cleanAppName(appRaw);
+        String ctl = controlRaw == null ? "search" : controlRaw.trim().toLowerCase(Locale.ROOT);
+        ctl = ctl.replaceAll("\\s+(?:bar|box|button|icon|tab|field|option)$", "").trim();
+        if (ctl.isEmpty()) {
+            ctl = "search";
+        }
+        String q = queryRaw == null ? "" : queryRaw.trim().replaceAll("^[\\\"']+|[\\\"']+$", "").trim();
+        if (app.isEmpty() || q.isEmpty()) {
+            return null;
+        }
+        return new String[]{app, ctl, q};
     }
 
     /** Returns {contact, message} if the text asks to send a WhatsApp message to a contact by name, else null. */

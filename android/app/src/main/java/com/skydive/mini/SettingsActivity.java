@@ -35,6 +35,7 @@ public class SettingsActivity extends Activity {
             "https://console.groq.com/keys",
             "https://aistudio.google.com/apikey",
             "https://openrouter.ai/keys",
+            "https://www.freeai.com/settings/api",
             "https://console.groq.com/keys"
     };
 
@@ -310,7 +311,7 @@ public class SettingsActivity extends Activity {
 
     private void testConnection(Button btnTest) {
         String base = LlmClient.cleanBase(etBaseUrl.getText().toString());
-        String model = etModel.getText().toString().trim();
+        String model = LlmClient.cleanModel(etModel.getText().toString());
         String key = LlmClient.cleanKey(etKey.getText().toString());
         if (base.isEmpty() || model.isEmpty() || key.isEmpty()) {
             Toast.makeText(this, "Enter the base URL, model and API key first.", Toast.LENGTH_LONG).show();
@@ -377,7 +378,7 @@ public class SettingsActivity extends Activity {
 
     private void save() {
         String base = LlmClient.cleanBase(etBaseUrl.getText().toString());
-        String model = etModel.getText().toString().trim();
+        String model = LlmClient.cleanModel(etModel.getText().toString());
         String key = LlmClient.cleanKey(etKey.getText().toString());
 
         if (!base.isEmpty() && !base.toLowerCase(Locale.ROOT).startsWith("http")) {

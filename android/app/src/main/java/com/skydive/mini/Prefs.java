@@ -10,6 +10,7 @@ public class Prefs {
             {"Groq (free)", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b"},
             {"Google Gemini (free)", "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.8-flash"},
             {"OpenRouter (free)", "https://openrouter.ai/api/v1", "openrouter/free"},
+            {"FreeAI (free)", "https://www.freeai.com/api/v1", "auto/coding:free"},
             {"Custom (OpenAI-compatible)", "", ""}
     };
 

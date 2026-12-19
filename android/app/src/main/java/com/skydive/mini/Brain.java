@@ -36,6 +36,9 @@ public class Brain {
                     + "Safety: never tap Send, Submit, Pay, Buy, Order, Confirm, Delete or Post buttons on your own. "
                     + "Fill forms with fill_form, then stop and tell the user the form is ready to send. "
                     + "Maps: use navigate for directions or map searches. "
+                    + "Any app search (Amazon, Flipkart, Play Store, contacts and more): open_app, read_screen, "
+                    + "tap_text the Search box, type_text the words with submit true, then read_screen for results. "
+                    + "In a shopping app never tap Buy, Add to cart, Order, Pay or Place order. "
                     + "YouTube or video: open YouTube, read_screen, type_text the search words in the Search box with submit true, "
                     + "read_screen, then tap_text a video title from the results. Use swipe_screen left or right for reels and shorts. "
                     + "WhatsApp to a contact by name runs on the phone without the AI. If you are on a chat screen, type the message and leave Send for the user. "
@@ -101,6 +104,18 @@ public class Brain {
             return;
         }
 
+        // 0c. "In Amazon tap on Search and type iPhone 16": works for any app, by voice or typed, with no AI.
+        final String[] appSearch = LocalCommands.parseAppSearch(text);
+        if (appSearch != null) {
+            NET.execute(() -> {
+                String reply = exec.appSearch(appSearch[0], appSearch[1], appSearch[2]);
+                addHistory("user", text);
+                addHistory("assistant", reply);
+                main.post(() -> done.onReply(reply, 0));
+            });
+            return;
+        }
+
         // 1. Free local router: fast phone actions, no key and no network needed.
         String local = LocalCommands.tryHandle(text, exec);
         if (local != null) {
@@ -117,7 +132,7 @@ public class Brain {
             return;
         }
 
-        // 3. Cloud AI with tools, on a background thread. Each step has a 3 second deadline.
+        // 3. Cloud AI with tools, on a background thread. Each step has a 12 second deadline.
         NET.execute(() -> {
             try {
                 List<JSONObject> msgs = new ArrayList<>();
@@ -239,8 +254,16 @@ public class Brain {
                 || low.contains("invalid api key") || low.contains("api key not valid")) {
             return "The AI key was refused. Open Settings, check the key, and tap Test connection. (" + m + ")";
         }
+        if (low.contains("model_not_free") || low.contains("not on the free list")) {
+            return "This model is not in the free list. Open Settings, tap Load models from my key, and pick another model. (" + m + ")";
+        }
         if (low.contains("http 404") || low.contains("model not found") || low.contains("not found")) {
-            return "The AI model was not found. Open Settings and check the model name. (" + m + ")";
+            return "The AI model was not found. Open Settings, tap Load models from my key, and pick a model from the list. (" + m + ")";
+        }
+        if (low.contains("http 502") || low.contains("http 503") || low.contains("http 504")
+                || low.contains("no_free_candidates") || low.contains("upstream_error")
+                || low.contains("models_on_cooldown") || low.contains("model_capability_mismatch")) {
+            return "The free AI is busy right now. Tap again in a moment, or pick another free model in Settings. (" + m + ")";
         }
         if (low.contains("unable to resolve host") || low.contains("failed to connect")
                 || low.contains("connection")) {
