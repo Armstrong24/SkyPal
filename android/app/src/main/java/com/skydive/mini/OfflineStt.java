@@ -60,10 +60,14 @@ public final class OfflineStt {
     private static final int SAMPLE_RATE = 16000;
     private static final int FRAME_SAMPLES = 512; // 32 ms at 16 kHz, also the Silero VAD window
     private static final int PRE_ROLL_FRAMES = 12; // about 0.38 s before speech starts
-    private static final int PARTIAL_MIN_MS = 70;
-    private static final int END_SILENCE_MS = 350; // extra trailing silence after VAD speech ends
-    private static final int TAIL_MS = 320; // zero padding to flush the last tokens
+    private static final int PARTIAL_MIN_MS = 60;
+    private static final int END_SILENCE_MS = 260; // extra trailing silence after VAD speech ends
+    private static final int TAIL_MS = 240; // zero padding to flush the last tokens
     private static final int MAX_UTTERANCE_MS = 12000;
+    // Cloud speech and offline speech run at the same time. The cloud words win when they
+    // arrive inside this short grace window; after that, the offline words are used at once.
+    private static final int CLOUD_GRACE_OFFLINE_MS = 1600;
+    private static final int CLOUD_GRACE_EMPTY_MS = 2800;
 
     private static final String[] WAKE_PHRASES = {
             "hey sky pal", "hey skypal", "hi sky pal", "hi skypal",
@@ -379,7 +383,7 @@ public final class OfflineStt {
         // Fast trailing-silence endpointing: end after about 0.3 s of silence once speech started.
         EndpointConfig endpoint = new EndpointConfig();
         endpoint.setRule1(new EndpointRule(true, 0.55f, 0.0f));
-        endpoint.setRule2(new EndpointRule(true, 0.30f, 0.0f));
+        endpoint.setRule2(new EndpointRule(true, 0.25f, 0.0f));
         endpoint.setRule3(new EndpointRule(false, 0.0f, (MAX_UTTERANCE_MS / 1000f) + 2.0f));
 
         FeatureConfig featureConfig = new FeatureConfig();
@@ -398,8 +402,8 @@ public final class OfflineStt {
         SileroVadModelConfig sileroConfig = new SileroVadModelConfig();
         sileroConfig.setModel(silero);
         sileroConfig.setThreshold(0.5f);
-        sileroConfig.setMinSilenceDuration(0.25f);
-        sileroConfig.setMinSpeechDuration(0.20f);
+        sileroConfig.setMinSilenceDuration(0.18f);
+        sileroConfig.setMinSpeechDuration(0.15f);
         sileroConfig.setWindowSize(FRAME_SAMPLES);
         sileroConfig.setMaxSpeechDuration(MAX_UTTERANCE_MS / 1000f);
 
@@ -653,7 +657,7 @@ public final class OfflineStt {
                         // Use the cloud only to get the command words right for strong accents.
                         String cmd = wakeCmd;
                         if (useCloud) {
-                            String cloudText = GroqWhisper.transcribe(pcmBytes, cloudKey, prefs.voiceLang());
+                            String cloudText = transcribeCloud(pcmBytes, cloudKey, prefs.voiceLang(), CLOUD_GRACE_OFFLINE_MS);
                             if (cloudText != null && !cloudText.isEmpty()) {
                                 String cloudCmd = extractWakeCommand(cloudText);
                                 if (cloudCmd != null && !cloudCmd.isEmpty()) {
@@ -673,7 +677,8 @@ public final class OfflineStt {
                         if (!finalText.isEmpty()) {
                             emitPartial(l, finalText);
                         }
-                        String cloudText = GroqWhisper.transcribe(pcmBytes, cloudKey, prefs.voiceLang());
+                        int grace = finalText.isEmpty() ? CLOUD_GRACE_EMPTY_MS : CLOUD_GRACE_OFFLINE_MS;
+                        String cloudText = transcribeCloud(pcmBytes, cloudKey, prefs.voiceLang(), grace);
                         if (cloudText != null && !cloudText.isEmpty()) {
                             finalText = cloudText;
                         }
@@ -718,6 +723,46 @@ public final class OfflineStt {
         } else if (notifyStopped && stopListener != null) {
             final Listener fl = stopListener;
             main.post(fl::onStopped);
+        }
+    }
+
+    /**
+     * Sends the utterance to Groq Whisper in the background and waits at most waitMs.
+     * Returns the cloud text, or null when it is late or failed, so the caller can act at once
+     * with the offline words. stop()/cancel() end the wait early.
+     */
+    private String transcribeCloud(byte[] pcm, final String apiKey, final String voiceLang, int waitMs) {
+        final Object mon = new Object();
+        final String[] out = {null};
+        final boolean[] done = {false};
+        Thread t = new Thread(() -> {
+            String r = null;
+            try {
+                r = GroqWhisper.transcribe(pcm, apiKey, voiceLang);
+            } catch (Throwable ignore) {
+            }
+            synchronized (mon) {
+                out[0] = r;
+                done[0] = true;
+                mon.notifyAll();
+            }
+        }, "SkyCloudStt");
+        t.setDaemon(true);
+        t.start();
+        long end = SystemClock.uptimeMillis() + Math.max(200, waitMs);
+        synchronized (mon) {
+            while (!done[0]) {
+                long left = end - SystemClock.uptimeMillis();
+                if (left <= 0 || abortRequested) {
+                    return null;
+                }
+                try {
+                    mon.wait(Math.min(left, 60L));
+                } catch (InterruptedException e) {
+                    return null;
+                }
+            }
+            return out[0];
         }
     }
 

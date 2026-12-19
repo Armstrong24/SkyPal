@@ -49,8 +49,8 @@ public final class GroqWhisper {
             conn.setDoOutput(true);
             // Short timeouts: a slow network must not freeze the bot. On error the caller
             // uses the offline words, which are ready at the same time.
-            conn.setConnectTimeout(2500);
-            conn.setReadTimeout(6000);
+            conn.setConnectTimeout(1200);
+            conn.setReadTimeout(2500);
             conn.setRequestProperty("Authorization", "Bearer " + key);
             String boundary = "----SkyPalBoundary" + System.currentTimeMillis();
             conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);

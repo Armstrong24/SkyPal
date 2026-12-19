@@ -20,13 +20,18 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.widget.ArrayAdapter;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -71,6 +76,7 @@ public class MainActivity extends Activity {
 
         findViewById(R.id.btnSettings).setOnClickListener(v ->
                 startActivity(new Intent(MainActivity.this, SettingsActivity.class)));
+        findViewById(R.id.btnHistory).setOnClickListener(v -> showHistory());
 
         btnMic.setOnClickListener(v -> requestFloatingMic());
 
@@ -87,7 +93,7 @@ public class MainActivity extends Activity {
 
         initTts();
 
-        addBubble("Hi, I am SkyPal. Tap the big bot face to turn on the floating bot. Say \"Hey SkyPal\" to start talking right away. The floating bot stays at the top of your screen when you open other apps. You can also tap the floating bot to talk. Tap an earlier message you sent to copy it. Hold it to put it back in the box. Try: \"Navigate to Connaught Place\", \"Message Alex on WhatsApp saying I am late\", or \"Play cats on YouTube\".", false);
+        addBubble("Hi, I am SkyPal. Tap the big bot face to turn on the floating bot. Say \"Hey SkyPal\" to start talking right away. The floating bot stays at the top of your screen when you open other apps. You can also tap the floating bot to talk. Tap an earlier message you sent to copy it. Hold it to put it back in the box. Tap a reply to copy it. Tap the clock at the top to see recent commands and how fast they ran. Try: \"Navigate to Connaught Place\", \"Message Alex on WhatsApp saying I am late\", or \"Play cats on YouTube\".", false);
         if (prefs.apiKey().isEmpty()) {
             addBubble("Phone actions work now with no key. For questions, open Settings and paste a free Groq, Gemini, or OpenRouter key.", false);
         }
@@ -302,14 +308,71 @@ public class MainActivity extends Activity {
         btnMic.setAlpha(0.5f);
         setStatus("Thinking…");
 
-        brain.send(text, reply -> {
+        brain.send(text, (reply, ms) -> {
             busy = false;
             btnMic.setEnabled(true);
             btnMic.setAlpha(1f);
             addBubble(reply, false);
-            setStatus("Tap the bot and speak");
+            setStatus(String.format(Locale.US, "Done in %.1fs. Tap the bot and speak.", ms / 1000f));
             speak(reply);
         });
+    }
+
+    /** Shows the newest 20 commands with the reply and the time they took. */
+    private void showHistory() {
+        final List<HistoryStore.Item> items = HistoryStore.list(this);
+        if (items.isEmpty()) {
+            Toast.makeText(this, "No commands yet. Give SkyPal a command first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String[] labels = new String[items.size()];
+        SimpleDateFormat fmt = new SimpleDateFormat("MMM d, h:mm a", Locale.getDefault());
+        for (int i = 0; i < items.size(); i++) {
+            HistoryStore.Item it = items.get(i);
+            String secs = String.format(Locale.US, "%.1fs", it.ms / 1000f);
+            labels[i] = fmt.format(new Date(it.time)) + "  ·  " + secs + "\n"
+                    + it.command + "\n" + it.reply;
+        }
+        ListView list = new ListView(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this, android.R.layout.simple_list_item_1, labels) {
+            @Override
+            public View getView(int position, View convertView, ViewGroup parent) {
+                TextView tv = (TextView) super.getView(position, convertView, parent);
+                tv.setTextColor(getColor(R.color.text));
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+                tv.setPadding(dp(20), dp(10), dp(20), dp(10));
+                return tv;
+            }
+        };
+        list.setAdapter(adapter);
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            HistoryStore.Item it = items.get(position);
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("SkyPal command", it.command));
+            }
+            input.setText(it.command);
+            input.setSelection(input.getText().length());
+            input.requestFocus();
+            try {
+                android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                        getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) {
+                    imm.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                }
+            } catch (Exception ignore) {
+            }
+            setStatus("Old command copied and put in the box. Edit it and tap send.");
+        });
+        new AlertDialog.Builder(this)
+                .setTitle("Recent commands")
+                .setView(list)
+                .setPositiveButton("Clear history", (d, w) -> {
+                    HistoryStore.clear(this);
+                    Toast.makeText(this, "History cleared.", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Close", null)
+                .show();
     }
 
     // ---------- Text to speech ----------
@@ -394,6 +457,16 @@ public class MainActivity extends Activity {
                 }
                 setStatus("Earlier message is in the box. Edit it and tap send.");
                 return true;
+            });
+        } else {
+            // Tap a reply to copy it.
+            tv.setOnClickListener(v -> {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("SkyPal reply", text));
+                    Toast.makeText(this, "Copied reply.", Toast.LENGTH_SHORT).show();
+                    setStatus("Copied the reply.");
+                }
             });
         }
         transcript.addView(tv);

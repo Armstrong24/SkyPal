@@ -667,13 +667,14 @@ public class OverlayService extends Service {
         bubble.setAlpha(0.55f);
         updateControls();
         showPill("Thinking…", 0);
-        brain.send(text, reply -> {
+        brain.send(text, (reply, ms) -> {
             busy = false;
             bubble.setAlpha(1f);
             updateControls();
             beep(ToneGenerator.TONE_PROP_BEEP2);
             speak(reply);
-            showPill(reply, 6000);
+            String timing = String.format(Locale.US, "%.1fs", ms / 1000f);
+            showPill(reply + "  ·  " + timing, 6000);
             resumeWakeSoon();
         });
     }

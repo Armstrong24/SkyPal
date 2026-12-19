@@ -18,7 +18,7 @@ import java.util.regex.Pattern;
 public class LocalCommands {
 
     private static final Pattern OPEN = Pattern.compile("^(?:open|launch|start)\\s+(?:the\\s+)?(?:app\\s+)?(.+)$");
-    private static final Pattern YOUTUBE_SEARCH = Pattern.compile("^(?:(?:search|find|look\\s+up)\\s+(?:for\\s+)?(.+?)\\s+(?:on|in)\\s+youtube|(?:open\\s+|launch\\s+)?youtube(?:\\s+app)?\\s+(?:and\\s+)?search\\s+(?:for\\s+)?(.+?)(?:\\s+(?:on|in)\\s+youtube)?|play\\s+(.+?)\\s+(?:on|in)\\s+youtube)$");
+    private static final Pattern YOUTUBE_SEARCH = Pattern.compile("^(?:(?:search|find|look\\s+up)\\s+(?:for\\s+)?(.+?)\\s+(?:on|in)\\s+youtube|search\\s+youtube\\s+(?:for\\s+)?(.+)|(?:open\\s+|launch\\s+)?youtube(?:\\s+app)?\\s+(?:and\\s+)?(?:search|find|look\\s+up|play)\\s+(?:for\\s+)?(.+?)(?:\\s+(?:on|in)\\s+youtube)?|play\\s+(.+?)\\s+(?:on|in)\\s+youtube)$");
     private static final Pattern SEARCH = Pattern.compile("^(?:search\\s+(?:the\\s+web|online)\\s+for|search\\s+for|search|google|look\\s+up)\\s+(.+)$");
     private static final Pattern SETTINGS_PAGE = Pattern.compile("^open\\s+(?:the\\s+)?(?:(wi-?fi|bluetooth|display|sound|battery|location|accessibility)\\s+)?settings(?:\\s+page)?$");
     private static final Pattern TIMER_A = Pattern.compile("^(?:set|start)\\s+(?:a\\s+|an\\s+|the\\s+)?(?:timer|countdown)\\s*(?:for\\s+)?(.+)$");
@@ -324,7 +324,16 @@ public class LocalCommands {
         // YouTube search: opens YouTube results directly, no API key needed.
         m = YOUTUBE_SEARCH.matcher(t);
         if (m.matches()) {
-            String q = m.group(1) != null ? m.group(1) : (m.group(2) != null ? m.group(2) : m.group(3));
+            String q = m.group(1);
+            if (q == null) {
+                q = m.group(2);
+            }
+            if (q == null) {
+                q = m.group(3);
+            }
+            if (q == null) {
+                q = m.group(4);
+            }
             q = q == null ? "" : q.trim();
             if (!q.isEmpty()) {
                 try {

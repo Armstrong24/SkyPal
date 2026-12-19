@@ -51,6 +51,17 @@
         </LinearLayout>
 
         <ImageButton
+            android:id="@+id/btnHistory"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginRight="8dp"
+            android:background="@drawable/bg_icon_btn"
+            android:contentDescription="Recent commands"
+            android:padding="10dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_history" />
+
+        <ImageButton
             android:id="@+id/btnSettings"
             android:layout_width="44dp"
             android:layout_height="44dp"

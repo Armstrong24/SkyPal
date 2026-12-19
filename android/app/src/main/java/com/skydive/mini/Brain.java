@@ -17,14 +17,19 @@ import java.util.concurrent.Executors;
 public class Brain {
 
     public interface Callback {
-        void onReply(String reply);
+        /** Called when the command is finished. ms is the full time from the command to the reply. */
+        void onReply(String reply, long ms);
     }
 
+    /** The AI can think for 3 seconds at most for each step. After that, the step fails fast. */
+    public static final long THINK_MS = 3000L;
+
     private static final String SYSTEM_PROMPT =
-            "You are SkyPal, a fast voice agent that uses an Android phone like the user does. "
+            "You are SkyPal, a fast voice agent that controls an Android phone for the user. "
                     + "Replies are spoken. Keep them to one short sentence of plain text. No markdown. "
-                    + "The user talks in normal English. Work out the whole task and finish it with tools. "
-                    + "Ask a question only when a detail is truly missing or the user must pay or confirm something private. "
+                    + "Act at once. Pick the best tool call in one step. Do not think out loud. "
+                    + "Work out the whole task and finish it with tools. "
+                    + "Ask a question only when a detail is truly missing or the user must pay, send or confirm something private. "
                     + "Never say an action worked unless a tool result says so. Use the fewest tool calls. Run tools one by one in order. "
                     + "After a tap or open, call read_screen before the next tap. Use wait only when an app is still loading. "
                     + "Do not call read_screen twice in a row with no action between them. Keep the last screen text in mind. "
@@ -33,7 +38,7 @@ public class Brain {
                     + "Maps: use navigate for directions or map searches. "
                     + "YouTube or video: open YouTube, read_screen, type_text the search words in the Search box with submit true, "
                     + "read_screen, then tap_text a video title from the results. Use swipe_screen left or right for reels and shorts. "
-                    + "WhatsApp to a contact runs on the phone without the AI. If you are on a chat screen, type the message and leave Send for the user. "
+                    + "WhatsApp to a contact by name runs on the phone without the AI. If you are on a chat screen, type the message and leave Send for the user. "
                     + "If a tool says screen control is off, say to turn it on in Settings.";
 
     private final Context act;
@@ -51,9 +56,14 @@ public class Brain {
 
     public void send(String text, Callback cb) {
         final String key = LlmClient.cleanKey(prefs.apiKey());
+        final long startedAt = System.currentTimeMillis();
+        final Callback done = (reply, ignored) -> {
+            long ms = System.currentTimeMillis() - startedAt;
+            HistoryStore.add(act, text, reply, ms);
+            cb.onReply(reply, ms);
+        };
 
-        // 0. "Open calculator and 12 times 8": show the taps on the phone screen.
-        // Fast local WhatsApp to a contact by name (no AI round trips).
+        // 0. Fast local WhatsApp to a contact by name (no AI round trips).
         String[] waContact = LocalCommands.parseWhatsAppContact(text);
         if (waContact != null) {
             NET.execute(() -> {
@@ -61,11 +71,12 @@ public class Brain {
                 addHistory("user", text);
                 addHistory("assistant", reply);
                 final String r = reply;
-                main.post(() -> cb.onReply(r));
+                main.post(() -> done.onReply(r, 0));
             });
             return;
         }
 
+        // 0b. "Open calculator and 12 times 8": show the taps on the phone screen.
         final String calcExpr = MathEval.calculatorExpression(text);
         if (calcExpr != null) {
             NET.execute(() -> {
@@ -85,7 +96,7 @@ public class Brain {
                 }
                 addHistory("user", text);
                 addHistory("assistant", reply);
-                main.post(() -> cb.onReply(reply));
+                main.post(() -> done.onReply(reply, 0));
             });
             return;
         }
@@ -95,18 +106,18 @@ public class Brain {
         if (local != null) {
             addHistory("user", text);
             addHistory("assistant", local);
-            cb.onReply(local);
+            done.onReply(local, 0);
             return;
         }
 
         // 2. No key: explain the limit in one short reply.
         if (key.isEmpty()) {
-            cb.onReply("I can open apps, set alarms and timers, and do other phone actions with no key. "
-                    + "For questions and longer tasks, open Settings and paste a free API key.");
+            done.onReply("I can open apps, set alarms and timers, and do other phone actions with no key. "
+                    + "For questions and longer tasks, open Settings and paste a free API key.", 0);
             return;
         }
 
-        // 3. Cloud AI with tools, on a background thread.
+        // 3. Cloud AI with tools, on a background thread. Each step has a 3 second deadline.
         NET.execute(() -> {
             try {
                 List<JSONObject> msgs = new ArrayList<>();
@@ -162,7 +173,7 @@ public class Brain {
                 addHistory("user", text);
                 addHistory("assistant", finalReply);
                 final String reply = finalReply;
-                main.post(() -> cb.onReply(reply));
+                main.post(() -> done.onReply(reply, 0));
             } catch (Exception e) {
                 String m = e.getMessage();
                 if (m == null || m.isEmpty()) {
@@ -172,40 +183,44 @@ public class Brain {
                     m = m.substring(0, 180);
                 }
                 final String err = friendlyError(m);
-                main.post(() -> cb.onReply(err));
+                main.post(() -> done.onReply(err, 0));
             }
         });
     }
 
-    /** Calls the AI service. Retries short failures: rate limits, network drops and bad tool JSON. */
+    /**
+     * Calls the AI service with a hard 3 second deadline for each step.
+     * Retries once, and only for a bad tool call or a rate limit. It never waits on a timeout.
+     */
     private JSONObject chatWithRetry(List<JSONObject> msgs, String key, JSONArray tools, int step) throws Exception {
         Exception last = null;
-        for (int attempt = 0; attempt < 3; attempt++) {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            long t0 = System.currentTimeMillis();
             try {
-                return LlmClient.chat(prefs.baseUrl(), key, prefs.model(), new JSONArray(msgs), tools);
+                return LlmClient.chat(prefs.baseUrl(), key, prefs.model(), new JSONArray(msgs), tools, THINK_MS);
             } catch (Exception e) {
                 last = e;
                 String m = e.getMessage() == null ? "" : e.getMessage();
                 String low = m.toLowerCase(Locale.ROOT);
+                if (low.contains("took more than") || low.contains("timed out") || low.contains("timeout")) {
+                    // Too slow: fail fast. A retry would only make the user wait more.
+                    throw e;
+                }
                 boolean badToolCall = low.contains("tool_use_failed") || low.contains("failed_generation")
                         || low.contains("invalid tool call") || low.contains("tool call");
-                boolean transientErr = low.contains("http 429") || low.contains("http 500")
-                        || low.contains("http 502") || low.contains("http 503") || low.contains("http 504")
-                        || low.contains("rate limit") || low.contains("too many requests")
-                        || low.contains("timed out") || low.contains("timeout")
-                        || low.contains("unable to resolve host") || low.contains("failed to connect")
-                        || low.contains("connection reset") || low.contains("connection closed")
-                        || low.contains("no reply from ai service") || low.contains("empty reply");
-                if (!badToolCall && !transientErr) {
-                    throw e;
+                boolean rateLimited = low.contains("http 429") || low.contains("rate limit")
+                        || low.contains("too many requests");
+                if (attempt == 0 && badToolCall) {
+                    continue;
                 }
-                if (attempt >= 2) {
-                    throw e;
+                if (attempt == 0 && rateLimited && System.currentTimeMillis() - t0 < 1000) {
+                    try {
+                        Thread.sleep(500);
+                    } catch (InterruptedException ignore) {
+                    }
+                    continue;
                 }
-                try {
-                    Thread.sleep(attempt == 0 ? 1500 : 3500);
-                } catch (InterruptedException ignore) {
-                }
+                throw e;
             }
         }
         throw last != null ? last : new Exception("No reply from AI service");
@@ -213,6 +228,9 @@ public class Brain {
 
     private static String friendlyError(String m) {
         String low = m.toLowerCase(Locale.ROOT);
+        if (low.contains("took more than") || low.contains("timed out") || low.contains("timeout")) {
+            return "The AI was too slow. Tap and try again, or pick a faster free model in Settings. (" + m + ")";
+        }
         if (low.contains("http 429") || low.contains("rate limit") || low.contains("too many requests")
                 || low.contains("quota")) {
             return "The free AI limit was reached for now. Wait about a minute and try again, or switch to another free provider in Settings. (" + m + ")";
@@ -225,7 +243,7 @@ public class Brain {
             return "The AI model was not found. Open Settings and check the model name. (" + m + ")";
         }
         if (low.contains("unable to resolve host") || low.contains("failed to connect")
-                || low.contains("timeout") || low.contains("timed out") || low.contains("connection")) {
+                || low.contains("connection")) {
             return "The AI service could not be reached. Check your internet and try again. (" + m + ")";
         }
         return "The AI service gave an error. Tap again, or open Settings and tap Test connection. (" + m + ")";
