@@ -1,0 +1,29 @@
+name: sync-v210
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/sync-v210.yml
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download source zip
+        run: |
+          curl -fsSL "https://skydive-mini-apk-download-pto95h-preview.freebuff.site/source-v2.10.zip" -o /tmp/source.zip
+          rm -rf /tmp/source && mkdir -p /tmp/source
+          cd /tmp/source && unzip -q /tmp/source.zip
+          chmod -R u+rwX /tmp/source
+          rsync -a --delete --exclude .git --exclude .github /tmp/source/ "$GITHUB_WORKSPACE/"
+      - name: Remove workflow
+        run: rm -rf .github
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Update SkyPal source and docs to v2.10" || echo "No changes"
+          git push
