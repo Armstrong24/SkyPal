@@ -39,6 +39,8 @@ public class ScreenService extends AccessibilityService {
 
     private static ScreenService instance;
     private Handler mainHandler;
+    private static int screenWidth = 1080;
+    private static int screenHeight = 1920;
 
     public static boolean isRunning() {
         return instance != null;
@@ -48,6 +50,9 @@ public class ScreenService extends AccessibilityService {
     public void onServiceConnected() {
         super.onServiceConnected();
         mainHandler = new Handler(Looper.getMainLooper());
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        screenWidth = Math.max(1, dm.widthPixels);
+        screenHeight = Math.max(1, dm.heightPixels);
         instance = this;
         TapPointer.attach(this);
     }
@@ -362,7 +367,7 @@ public class ScreenService extends AccessibilityService {
                     continue;
                 }
                 AccessibilityNodeInfo match = find(root, q, 0, true);
-                if (match != null && performClickNow(s, match)) {
+                if (match != null && !isVoiceNode(match) && performClickNow(s, match)) {
                     return true;
                 }
             }
@@ -388,7 +393,7 @@ public class ScreenService extends AccessibilityService {
                     continue;
                 }
                 AccessibilityNodeInfo match = find(root, q, 0, true);
-                if (match == null) {
+                if (match == null || isVoiceNode(match)) {
                     continue;
                 }
                 AccessibilityNodeInfo aim = clickableTarget(match);
@@ -661,35 +666,279 @@ public class ScreenService extends AccessibilityService {
         }
     }
 
-    private static AccessibilityNodeInfo findField(AccessibilityNodeInfo node, String q, int depth) {
-        if (node == null || depth > 40) {
-            return null;
-        }
-        String t = node.getText() == null ? "" : node.getText().toString().replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT);
-        String d = node.getContentDescription() == null ? "" : node.getContentDescription().toString().replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT);
-        String h = "";
+    private static String lowerText(CharSequence cs) {
+        return cs == null ? "" : cs.toString().replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String viewId(AccessibilityNodeInfo n) {
         try {
-            h = node.getHintText() == null ? "" : node.getHintText().toString().replaceAll("\\s+", " ").trim().toLowerCase(Locale.ROOT);
-        } catch (Exception ignore) {
+            String id = n.getViewIdResourceName();
+            return id == null ? "" : id.toLowerCase(Locale.ROOT);
+        } catch (Exception e) {
+            return "";
         }
-        if (t.equals(q) || d.equals(q) || h.equals(q)) {
-            return node;
+    }
+
+    private static String hintOf(AccessibilityNodeInfo n) {
+        try {
+            return lowerText(n.getHintText());
+        } catch (Exception e) {
+            return "";
         }
-        for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo r = findField(node.getChild(i), q, depth + 1);
-            if (r != null) {
-                return r;
+    }
+
+    /**
+     * True for microphone and voice-search buttons, such as YouTube's "Search with your voice".
+     * SkyPal must never tap these when it looks for a search box or other text field.
+     */
+    private static boolean isVoiceNode(AccessibilityNodeInfo n) {
+        if (n == null || n.isEditable()) {
+            return false;
+        }
+        String all = lowerText(n.getText()) + " " + lowerText(n.getContentDescription()) + " "
+                + hintOf(n) + " " + viewId(n).replace('_', ' ').replace('/', ' ').replace(':', ' ');
+        String[] words = {"voice", "mic", "microphone", "speak", "spoken", "listen", "listening",
+                "say", "dictate", "dictation", "audio"};
+        for (String w : words) {
+            if (all.matches(".*\\b" + w + "\\b.*")) {
+                return true;
             }
         }
-        return null;
+        return false;
+    }
+
+    /**
+     * Scores a node as the text field or button for a hint such as "search" or "message".
+     * Exact labels and search resource ids score high. Wide bars near the top get a bonus,
+     * so a search bar wins over a small icon. Voice buttons always score -1.
+     */
+    private static int fieldScore(AccessibilityNodeInfo n, String q) {
+        if (n == null || isVoiceNode(n)) {
+            return -1;
+        }
+        String t = lowerText(n.getText());
+        String d = lowerText(n.getContentDescription());
+        String h = hintOf(n);
+        String id = viewId(n);
+        boolean searchHint = q.equals("search") || q.equals("search box") || q.equals("search bar");
+        String idKey = q.replace(' ', '_');
+        int score = -1;
+        if (t.equals(q) || d.equals(q)) {
+            score = 140;
+        } else if (searchHint && id.contains("search") && n.isEditable()) {
+            score = 135;
+        } else if (h.equals(q)) {
+            score = 130;
+        } else if (searchHint && id.contains("search")) {
+            score = 115;
+        } else if (!id.isEmpty() && (id.endsWith(":" + idKey) || id.endsWith("/" + idKey)
+                || id.endsWith("_" + idKey) || id.contains(idKey))) {
+            score = 110;
+        } else if (!h.isEmpty() && (h.startsWith(q) || h.contains(q))) {
+            score = 100;
+        } else if (t.startsWith(q) || d.startsWith(q)) {
+            score = 85;
+        } else if (t.contains(q) || d.contains(q)) {
+            score = 60;
+        }
+        if (score < 0) {
+            return -1;
+        }
+        if (n.isEditable()) {
+            score += 55;
+        }
+        Rect r = new Rect();
+        n.getBoundsInScreen(r);
+        if (r.width() <= 0 || r.height() <= 0) {
+            score -= 40;
+        } else {
+            if (r.width() >= screenWidth * 0.45f) {
+                score += 30;
+            }
+            if (r.exactCenterY() < screenHeight * 0.32f) {
+                score += 12;
+            }
+        }
+        if (n.isClickable()) {
+            score += 10;
+        }
+        if (n.isVisibleToUser()) {
+            score += 10;
+        }
+        return score;
+    }
+
+    private static AccessibilityNodeInfo findField(AccessibilityNodeInfo node, String q, int depth,
+                                                   AccessibilityNodeInfo[] best, int[] bestScore) {
+        if (node == null || depth > 40) {
+            return best[0];
+        }
+        int score = fieldScore(node, q);
+        if (score > bestScore[0]) {
+            bestScore[0] = score;
+            best[0] = node;
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            findField(node.getChild(i), q, depth + 1, best, bestScore);
+        }
+        return best[0];
     }
 
     private static AccessibilityNodeInfo findField(AccessibilityNodeInfo root, String q) {
-        AccessibilityNodeInfo exact = findField(root, q, 0);
-        if (exact != null) {
-            return exact;
+        if (root == null || q == null || q.isEmpty()) {
+            return null;
         }
-        return find(root, q, 0, false);
+        AccessibilityNodeInfo[] best = {null};
+        int[] bestScore = {-1};
+        findField(root, q, 0, best, bestScore);
+        return bestScore[0] > 0 ? best[0] : null;
+    }
+
+    /**
+     * Finds the best node for the hint with the scored finder and taps it with the pointer.
+     * Use this instead of a blind text match for search boxes and other fields.
+     */
+    public static boolean tapField(final String hint) {
+        final ScreenService s = instance;
+        if (s == null || s.mainHandler == null || hint == null || hint.trim().isEmpty()) {
+            return false;
+        }
+        final String q = hint.trim().toLowerCase(Locale.ROOT);
+        final boolean[] out = {false};
+        final CountDownLatch latch = new CountDownLatch(1);
+        s.mainHandler.post(() -> {
+            try {
+                AccessibilityNodeInfo root = s.getRootInActiveWindow();
+                AccessibilityNodeInfo field = findField(root, q);
+                if (field == null) {
+                    latch.countDown();
+                    return;
+                }
+                AccessibilityNodeInfo aim = clickableTarget(field);
+                Rect r = new Rect();
+                aim.getBoundsInScreen(r);
+                if (r.width() <= 0 || r.height() <= 0) {
+                    latch.countDown();
+                    return;
+                }
+                final AccessibilityNodeInfo node = field;
+                TapPointer.tap(r.exactCenterX(), r.exactCenterY(), "Tap " + hint,
+                        () -> out[0] = performClickNow(s, node), latch::countDown);
+            } catch (Throwable t) {
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(3, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return out[0];
+    }
+
+    /**
+     * Taps a wide search bar near the top of the screen by its layout. Many apps, including
+     * YouTube, show the search bar there with no exact "Search" label on the bar itself.
+     */
+    public static boolean tapSearchBar() {
+        final ScreenService s = instance;
+        if (s == null || s.mainHandler == null) {
+            return false;
+        }
+        final boolean[] out = {false};
+        final CountDownLatch latch = new CountDownLatch(1);
+        s.mainHandler.post(() -> {
+            try {
+                AccessibilityNodeInfo root = s.getRootInActiveWindow();
+                AccessibilityNodeInfo bar = findSearchBar(root, 0, new AccessibilityNodeInfo[]{null},
+                        new int[]{-1});
+                if (bar == null) {
+                    latch.countDown();
+                    return;
+                }
+                AccessibilityNodeInfo aim = clickableTarget(bar);
+                Rect r = new Rect();
+                aim.getBoundsInScreen(r);
+                if (r.width() <= 0 || r.height() <= 0) {
+                    latch.countDown();
+                    return;
+                }
+                final AccessibilityNodeInfo node = bar;
+                TapPointer.tap(r.exactCenterX(), r.exactCenterY(), "Tap Search",
+                        () -> out[0] = performClickNow(s, node), latch::countDown);
+            } catch (Throwable t) {
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(3, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return out[0];
+    }
+
+    private static AccessibilityNodeInfo findSearchBar(AccessibilityNodeInfo node, int depth,
+                                                       AccessibilityNodeInfo[] best, int[] bestScore) {
+        if (node == null || depth > 40) {
+            return best[0];
+        }
+        if (!isVoiceNode(node)) {
+            String t = lowerText(node.getText());
+            String d = lowerText(node.getContentDescription());
+            String h = hintOf(node);
+            String id = viewId(node);
+            boolean looksSearch = id.contains("search") || t.contains("search") || d.contains("search")
+                    || h.contains("search");
+            Rect r = new Rect();
+            node.getBoundsInScreen(r);
+            boolean wideTop = r.width() >= screenWidth * 0.38f && r.height() > 0
+                    && r.height() < screenHeight * 0.22f
+                    && r.exactCenterY() < screenHeight * 0.35f;
+            if (looksSearch && wideTop && (node.isClickable() || clickableTarget(node).isClickable())) {
+                int score = r.width()
+                        - (node.isEditable() ? 0 : 120)
+                        + (t.contains("search") || d.contains("search") || h.contains("search") ? 200 : 0)
+                        + (id.contains("search") ? 300 : 0)
+                        - (int) Math.max(0, r.exactCenterY());
+                if (score > bestScore[0]) {
+                    bestScore[0] = score;
+                    best[0] = node;
+                }
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            findSearchBar(node.getChild(i), depth + 1, best, bestScore);
+        }
+        return best[0];
+    }
+
+    /**
+     * If a voice-input screen is open (no text box, only "Speak now" or "Listening"), press
+     * back so SkyPal can use the real search box. Returns true when it went back.
+     */
+    public static boolean closeVoiceInput() {
+        ScreenService s = instance;
+        if (s == null || hasEditable()) {
+            return false;
+        }
+        String text = getScreenText();
+        if (text == null) {
+            return false;
+        }
+        String low = text.toLowerCase(Locale.ROOT);
+        boolean voice = low.contains("speak now") || low.contains("say what you want")
+                || (low.contains("listening") && (low.contains("search") || low.contains("voice")));
+        if (!voice) {
+            return false;
+        }
+        boolean ok = s.performGlobalAction(GLOBAL_ACTION_BACK);
+        try {
+            Thread.sleep(400L);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return ok;
     }
 
     private static AccessibilityNodeInfo findEditable(AccessibilityNodeInfo node, int depth,

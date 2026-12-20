@@ -4,9 +4,9 @@ SkyPal is a voice copilot for Android. Tap the glass orb in the app to turn on t
 
 It is a native Java Android app. Voice input uses Groq Whisper when you add a free Groq key (best for all English accents) and falls back to a built-in offline model (Sherpa-ONNX streaming Zipformer + Silero VAD). The **"Hey SkyPal"** wake word works while the floating bot is on. Phone actions and screen tasks run on the phone. Your API keys are the fallback for open questions and hard tasks.
 
-- **Latest version:** 2.9 (versionCode 20)
-- **APK size:** 45,779,697 bytes (about 46 MB; arm64 phones only; the offline speech model is inside)
-- **SHA-256:** `b6a32c4f44abfe7545b599925c434c5b78b035f11c0e0a1383da90436b47011a`
+- **Latest version:** 2.10 (versionCode 21)
+- **APK size:** 45,782,345 bytes (about 46 MB; arm64 phones only; the offline speech model is inside)
+- **SHA-256:** `500117cd7b5f2cabb1006419526c36b4361d05b31b569fdabde12b25d2c58a69`
 - **Minimum Android:** 8.0 (API 26)
 - **Target Android:** 16 (API 36)
 - **Signing key:** same key as v1.x (certificate SHA-256 `b3a00d80474745d7098262eaac53f5c8bb8245a705462ffe1981b2e2546ae435`)
@@ -15,7 +15,7 @@ It is a native Java Android app. Voice input uses Groq Whisper when you add a fr
 
 | Link | What it is |
 | --- | --- |
-| [SkyPal-v2.9.apk](https://skydive-mini-apk-download-pto95h-preview.freebuff.site/) | The latest APK. Open this link on your phone. |
+| [SkyPal-v2.10.apk](https://skydive-mini-apk-download-pto95h-preview.freebuff.site/) | The latest APK. Open this link on your phone. |
 | [Download page](https://skydive-mini-apk-download-pto95h-preview.freebuff.site/) | The same file on a simple page with the install steps. |
 
 Older APKs (v1.0 to v1.9) are on the download page too.
@@ -27,7 +27,7 @@ SkyPal is free for users. We target stores that cost no money to join: Samsung G
 ## Install the APK
 
 1. Open the download link on your Android phone.
-2. Download `SkyPal-v2.9.apk`.
+2. Download `SkyPal-v2.10.apk`.
 3. Open the file. Your phone may ask for permission to install unknown apps. Allow it for your browser or file manager.
 4. Tap **Install**.
 5. Open **SkyPal** and allow the microphone permission.
@@ -89,7 +89,7 @@ Phone actions work without a key. For questions and AI tasks, add a free API key
 | FreeAI | `https://www.freeai.com/api/v1` | `auto/coding:free` or `subq-savant-1.4` | freeai.com/settings/api |
 | Custom | Your OpenAI-compatible URL | Your model name | Your provider |
 
-Tap **Load models from my key** to pick a model from the provider list. Tap **Test connection** to check the key. Tap **Save**. Models that cannot chat (speech, image, embedding and safety models) are hidden. If a model does not accept an optional field (`temperature`, token limit, reasoning, tools or tool choice), SkyPal retries without that field, so each chat model in the list works. For FreeAI, the app fixes common link mistakes (`www.freeai.com` and `freeai.com` both become `https://www.freeai.com/api/v1`), and `SubQ Savant 1.4` becomes `subq-savant-1.4`.
+Tap **Load models from my key** to pick a model from the provider list. Tap **Test connection** to check the key. Tap **Save**. Models that cannot chat (speech, image, embedding and safety models) are hidden. If a model does not accept an optional field (`temperature`, token limit, reasoning, tools or tool choice), SkyPal retries without that field, so each chat model in the list works. For FreeAI, the app fixes common link mistakes (`www.freeai.com` and `freeai.com` both become `https://www.freeai.com/api/v1`), and `SubQ Savant 1.4` becomes `subq-savant-1.4`. App search and other screen tasks run on the phone without the AI, so the chosen model does not affect them. For chat, `subq-savant-1.4` thinks before it answers and is slower; use `auto/coding:free` or another fast chat model for quick replies.
 
 Notes:
 
@@ -140,7 +140,7 @@ In **Settings** you can set:
 - Settings pages: "Open Wi-Fi settings"
 - Time, date and math: "What time is it?", "What is 12 times 8?", "15 percent of 200"
 - Search on YouTube: "Search for cats on YouTube", "Search YouTube for cats"
-- Search inside any app with a Search box (screen control must be on; works by voice or typing): "In Amazon tap on Search and Type Iphone 16", "Open Flipkart and search shoes", "search shoes on Myntra". SkyPal opens the app, taps Search, types your words and starts the search. It never taps Buy, Order or Pay
+- Search inside any app with a Search box (screen control must be on; works by voice or typing): "In Amazon tap on Search and Type Iphone 16", "Open Flipkart and search shoes", "search shoes on Myntra". SkyPal opens the app, taps Search, types your words and starts the search. It never taps Buy, Order or Pay. SkyPal finds the search box by its label, resource id and layout, and it skips mic and voice-search buttons such as YouTube's "Search with your voice". App search runs fully on the phone, so the AI model does not change it
 
 **With screen control:**
 
@@ -285,6 +285,7 @@ apk-site/                      Download page deploy files (worker, manifest, ass
 
 ## Version history
 
+- **2.10** – Fixed app search tapping the microphone instead of the search box in YouTube and other apps. The old field finder used the first loose text match, so YouTube's "Search with your voice" mic button won over the real search bar and SkyPal opened voice search. Now SkyPal scores every candidate by its label, hint, resource id and screen layout: editable boxes and wide search bars near the top win, and mic, voice, speak and listening buttons are never tapped. If a search box is not ready, SkyPal tries the search label, then the wide search bar at the top, then taps the box and types. If a voice screen is already open, it presses back and tries the search bar again. The AI prompt also tells the model to type in the Search box and never tap a mic. This works for any app. App search uses the phone code, not the AI, so the model is not the cause; `subq-savant-1.4` reasons before it answers and is slower for chat, so use `auto/coding:free` or another fast model for quick questions. Same signing key; your settings stay.
 - **2.9** – Fresh glass UI and a new animated glass orb bot. A pearl tap pointer now floats over other apps, so you can see every tap, type, scroll and swipe. It glides to the target, ripples on a tap, follows a swipe with a glowing trail, and shows a short label such as "Tap Search", "Typing iPhone 16" or "Opening WhatsApp". The floating orb's pill shows the same step. The red Stop button now cancels the running task, drops queued taps and hides the pointer. Faster: app search and typing wait for the right app window first, then start as soon as the text box or Search button is ready. Calculator keys run without fixed gaps, and screen work no longer blocks the main thread. The main screen, Settings and floating dock have a cleaner glass look, with quick example chips. The pearl pointer takes the idea of a visible cursor from Freedive on Android (seen in Levi's X post); the pointer is SkyPal's own code, with no Freedive code copied. Ideas from Skydive for iOS (Apache-2.0, no code copied): glass orb states for idle, listening and working, live step feedback, a cancel gate, and showing each step before it runs. Same signing key; your settings stay.
 - **2.8** – FreeAI is a built-in provider (`https://www.freeai.com/api/v1`, model `auto/coding:free`). You can pick `subq-savant-1.4` or any chat model from the model list. The app fixes missing `/api/v1` in FreeAI links, retries the backup FreeAI host, and cleans model names such as "SubQ Savant 1.4" to `subq-savant-1.4`. SubQ Savant calls skip the fixed temperature and token cap and ask for low reasoning. The model list hides models that cannot chat. If a model rejects an optional field (temperature, token limit, reasoning, tool choice or tools), the request retries without it, so every chat model in the list can be called. 307 and 308 redirects keep the POST body. New local app search commands work by voice or typing for any app with a Search box, with no key: "In Amazon tap on Search and Type Iphone 16", "Open Flipkart and search shoes", "search shoes on Myntra". SkyPal opens the app, taps Search, types the words and starts the search. It never taps Buy, Order or Pay. The AI prompt also covers app search. Everything from 2.7 stays.
 - **2.7** – Fixed the v2.6 voice and app problems, and added free phone tools (Freedive used as a reference only). The offline speech model is back to the fast model from v2.5. Groq Whisper is the main voice input when a Groq key is set: the phone words show at once, then Whisper replaces them inside about 4.5 seconds (6 seconds when the phone words are empty or missed a number). The AI step deadline is raised from 3 seconds to 12 seconds, so typed commands and normal questions no longer stop with "The AI was too slow". Opening the app no longer jumps back to the home screen while the floating bot is on, and an old assistant launch is cleared. Unit changes ("5 miles to km", "100 F to C"), world clock ("what time is it in Tokyo", "9 am in London to Tokyo") and phone answers (battery, charging, storage, uptime, Android version) now run on the phone with no key. SkyPal's own code for these tools uses Freedive (MIT) only as a reference; no freedive code is copied. The v2.6 wait-until-you-finish fix, Hindi-English commands, speech-slip fixes and English (India) default stay.

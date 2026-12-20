@@ -39,8 +39,10 @@ public class Brain {
                     + "Maps: use navigate for directions or map searches. "
                     + "Any app search (Amazon, Flipkart, Play Store, contacts and more): open_app, read_screen, "
                     + "tap_text the Search box, type_text the words with submit true, then read_screen for results. "
+                    + "Never tap a microphone, mic or voice search button. Always type into the search box. "
                     + "In a shopping app never tap Buy, Add to cart, Order, Pay or Place order. "
-                    + "YouTube or video: open YouTube, read_screen, type_text the search words in the Search box with submit true, "
+                    + "YouTube or video: open YouTube, read_screen, tap_text the Search box at the top (not the mic), "
+                    + "type_text the search words in the Search box with submit true, "
                     + "read_screen, then tap_text a video title from the results. Use swipe_screen left or right for reels and shorts. "
                     + "WhatsApp to a contact by name runs on the phone without the AI. If you are on a chat screen, type the message and leave Send for the user. "
                     + "If a tool says screen control is off, say to turn it on in Settings.";

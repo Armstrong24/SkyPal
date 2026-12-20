@@ -755,28 +755,30 @@ public class ActionExecutor {
         if (!appShown) {
             return "I opened " + shown + ", but I cannot see its screen yet. Wait a moment and try again.";
         }
-        boolean boxReady = ScreenService.waitForEditable(750);
+        boolean boxReady = ScreenService.waitForEditable(650);
         if (!boxReady) {
-            long end = SystemClock.uptimeMillis() + 2200;
-            while (SystemClock.uptimeMillis() < end) {
+            // Find the real search field by label, id and layout. Voice and mic buttons are skipped.
+            for (int round = 0; round < 2 && !boxReady; round++) {
                 if (isCancelled()) {
                     return "Stopped.";
                 }
-                if (ScreenService.hasEditable()) {
-                    boxReady = true;
-                    break;
+                if (ScreenService.tapField(ctl)) {
+                    boxReady = ScreenService.waitForEditable(1200);
                 }
-                if (ScreenService.tapAny(ctl, "Search", "Search " + shown, "Search " + shown + ".in",
-                        "Search for products", "Search or type URL")) {
-                    boxReady = ScreenService.waitForEditable(1400);
-                    break;
+                if (!boxReady && ScreenService.tapSearchBar()) {
+                    boxReady = ScreenService.waitForEditable(1200);
                 }
-                try {
-                    Thread.sleep(120);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return "Stopped.";
+                if (!boxReady) {
+                    try {
+                        Thread.sleep(150);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        return "Stopped.";
+                    }
                 }
+            }
+            if (!boxReady) {
+                boxReady = ScreenService.waitForEditable(500);
             }
         }
         if (isCancelled()) {
@@ -787,17 +789,20 @@ public class ActionExecutor {
             typed = "";
         }
         if (!typed.startsWith("Typed")) {
-            // Some apps open the Search page after a tap. Tap it, wait for the new box, then type.
-            ScreenService.tapAny(ctl, "Search", "Search " + shown, "Search " + shown + ".in",
-                    "Search for products", "Search or type URL");
+            // Recovery: close a voice prompt if one is open, then tap the search bar and type.
+            ScreenService.closeVoiceInput();
             if (isCancelled()) {
                 return "Stopped.";
             }
-            if (ScreenService.waitForEditable(1400)) {
-                typed = ScreenService.typeText(q, "", true);
-            } else {
-                typed = "";
+            ScreenService.tapSearchBar();
+            if (!ScreenService.waitForEditable(1400)) {
+                ScreenService.tapField(ctl);
+                ScreenService.waitForEditable(1200);
             }
+            if (isCancelled()) {
+                return "Stopped.";
+            }
+            typed = ScreenService.typeText(q, "", true);
             if (typed == null) {
                 typed = "";
             }
