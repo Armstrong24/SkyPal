@@ -13,8 +13,10 @@ jobs:
       - name: Download source zip from live site
         run: |
           set -e
+          rm -rf /tmp/source
           curl -fL 'https://skydive-mini-apk-download-pto95h-preview.freebuff.site/source-v2.9.zip' -o /tmp/source.zip
           unzip -q /tmp/source.zip -d /tmp/source
+          chmod -R u+rwX /tmp/source
       - name: Replace repo files with v2.9 source
         run: |
           set -e
