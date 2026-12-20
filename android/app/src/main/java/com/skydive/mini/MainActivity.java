@@ -15,7 +15,9 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
+import android.graphics.Typeface;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -44,8 +46,9 @@ public class MainActivity extends Activity {
     private LinearLayout transcript;
     private ScrollView scroll;
     private TextView status;
+    private View statusDot;
     private EditText input;
-    private ImageButton btnMic;
+    private BotOrbView btnMic;
     private ImageButton btnSend;
 
     private TextToSpeech tts;
@@ -70,6 +73,7 @@ public class MainActivity extends Activity {
         transcript = findViewById(R.id.transcript);
         scroll = findViewById(R.id.scroll);
         status = findViewById(R.id.status);
+        statusDot = findViewById(R.id.statusDot);
         input = findViewById(R.id.input);
         btnMic = findViewById(R.id.btnMic);
         btnSend = findViewById(R.id.btnSend);
@@ -79,6 +83,12 @@ public class MainActivity extends Activity {
         findViewById(R.id.btnHistory).setOnClickListener(v -> showHistory());
 
         btnMic.setOnClickListener(v -> requestFloatingMic());
+
+        bindChip(R.id.chipAmazon, "In Amazon tap on Search and type iPhone 16");
+        bindChip(R.id.chipCalculator, "Open calculator and 12 times 8");
+        bindChip(R.id.chipYoutube, "Open YouTube and search lofi beats");
+        bindChip(R.id.chipTimer, "Set a timer for 5 minutes");
+        bindChip(R.id.chipWhats, "Open WhatsApp");
 
         btnSend.setOnClickListener(v -> sendTyped());
         input.setOnEditorActionListener((v, actionId, event) -> {
@@ -93,9 +103,9 @@ public class MainActivity extends Activity {
 
         initTts();
 
-        addBubble("Hi, I am SkyPal. Tap the big bot face to turn on the floating bot. Say \"Hey SkyPal\" to start talking right away. The floating bot stays at the top of your screen when you open other apps. You can also tap the floating bot to talk. Tap an earlier message you sent to copy it. Hold it to put it back in the box. Tap a reply to copy it. Tap the clock at the top to see recent commands and how fast they ran. Try: \"Navigate to Connaught Place\", \"Message Alex on WhatsApp saying I am late\", or \"Play cats on YouTube\".", false);
+        addBubble("Hi, I'm SkyPal. Tap the orb to float me on your screen. A soft pearl pointer shows every tap, type and swipe, so you can watch what I do.", false);
         if (prefs.apiKey().isEmpty()) {
-            addBubble("Phone actions work now with no key. For questions, open Settings and paste a free Groq, Gemini, or OpenRouter key.", false);
+            addBubble("Phone actions work with no key. Add a free key in Settings for questions and longer tasks.", false);
         }
 
         if (Intent.ACTION_ASSIST.equals(getIntent().getAction())) {
@@ -165,7 +175,21 @@ public class MainActivity extends Activity {
             setStatus("Could not start the floating bot.");
             return;
         }
-        setStatus("Floating bot is on. Tap the face at the top of the screen to talk. Use the red stop button to stop and the eye button to hide.");
+        setStatus("Floating bot is on. Tap the orb or say Hey SkyPal. The pearl pointer shows each tap.");
+    }
+
+    private void bindChip(int id, final String command) {
+        View chip = findViewById(id);
+        if (chip != null) {
+            chip.setOnClickListener(v -> {
+                if (busy) {
+                    setStatus("One task is still running. Wait, or tap the red Stop button on the floating bot.");
+                    return;
+                }
+                input.setText(command);
+                sendTyped();
+            });
+        }
     }
 
     // ---------- Speech input ----------
@@ -182,7 +206,7 @@ public class MainActivity extends Activity {
         stopTts();
         listening = true;
         lastPartial = "";
-        btnMic.setBackgroundResource(R.drawable.bg_bot_listen);
+        btnMic.setMode(BotOrbView.MODE_LISTEN);
         setStatus("Starting offline speech…");
         offlineStt.start(new OfflineStt.Listener() {
             @Override
@@ -246,7 +270,9 @@ public class MainActivity extends Activity {
 
     private void resetListening() {
         listening = false;
-        btnMic.setBackgroundResource(R.drawable.bg_bot);
+        if (!busy) {
+            btnMic.setMode(BotOrbView.MODE_IDLE);
+        }
     }
 
     @Override
@@ -280,6 +306,10 @@ public class MainActivity extends Activity {
         if (text.isEmpty()) {
             return;
         }
+        if (busy) {
+            setStatus("One task is still running. Wait, or tap the red Stop button on the floating bot.");
+            return;
+        }
         input.setText("");
         input.clearFocus();
         try {
@@ -307,15 +337,17 @@ public class MainActivity extends Activity {
         addBubble(text, true);
         busy = true;
         btnMic.setEnabled(false);
-        btnMic.setAlpha(0.5f);
+        btnMic.setAlpha(0.82f);
+        btnMic.setMode(BotOrbView.MODE_BUSY);
         setStatus("Thinking…");
 
         brain.send(text, (reply, ms) -> {
             busy = false;
             btnMic.setEnabled(true);
             btnMic.setAlpha(1f);
+            btnMic.setMode(BotOrbView.MODE_IDLE);
             addBubble(reply, false);
-            setStatus(String.format(Locale.US, "Done in %.1fs. Tap the bot and speak.", ms / 1000f));
+            setStatus(String.format(Locale.US, "Done in %.1fs. Tap the orb and speak.", ms / 1000f));
             speak(reply);
         });
     }
@@ -419,6 +451,16 @@ public class MainActivity extends Activity {
 
     private void setStatus(String text) {
         status.setText(text);
+        String low = text == null ? "" : text.toLowerCase(Locale.ROOT);
+        int dot = R.drawable.bg_dot;
+        if (low.contains("listening") || low.contains("speak your full command") || low.contains("listening…")) {
+            dot = R.drawable.bg_dot_live;
+        } else if (low.contains("thinking") || low.contains("starting") || low.contains("stopping")) {
+            dot = R.drawable.bg_dot_busy;
+        }
+        if (statusDot != null) {
+            statusDot.setBackgroundResource(dot);
+        }
     }
 
     private void addBubble(String text, boolean isUser) {
@@ -426,16 +468,26 @@ public class MainActivity extends Activity {
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         tv.setTextColor(getColor(R.color.text));
-        tv.setLineSpacing(0f, 1.15f);
-        int padH = dp(14);
-        int padV = dp(10);
+        tv.setLineSpacing(0f, 1.14f);
+        int padH = dp(15);
+        int padV = dp(11);
         tv.setPadding(padH, padV, padH, padV);
         tv.setBackgroundResource(isUser ? R.drawable.bg_bubble_user : R.drawable.bg_card);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(isUser ? dp(34) : 0, dp(4), isUser ? 0 : dp(34), dp(6));
-        tv.setLayoutParams(lp);
+        tv.setElevation(dp(2));
+        int maxW = (int) (getResources().getDisplayMetrics().widthPixels * 0.80f);
+        tv.setMaxWidth(maxW);
+
+        LinearLayout wrapper = new LinearLayout(this);
+        wrapper.setOrientation(LinearLayout.VERTICAL);
+        wrapper.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         if (isUser) {
+            wrapper.setGravity(Gravity.END);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(dp(34), dp(5), 0, dp(8));
+            tv.setLayoutParams(lp);
             // Tap = copy the command. Hold = put it back in the box to edit and send.
             tv.setOnClickListener(v -> {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -460,7 +512,25 @@ public class MainActivity extends Activity {
                 setStatus("Earlier message is in the box. Edit it and tap send.");
                 return true;
             });
+            wrapper.addView(tv);
         } else {
+            wrapper.setGravity(Gravity.START);
+            TextView tag = new TextView(this);
+            tag.setText("SKYPAL");
+            tag.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            tag.setTextColor(getColor(R.color.accent2));
+            tag.setLetterSpacing(0.14f);
+            tag.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.setMargins(dp(6), dp(4), 0, dp(4));
+            tag.setLayoutParams(tlp);
+            wrapper.addView(tag);
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, dp(26), dp(10));
+            tv.setLayoutParams(lp);
             // Tap a reply to copy it.
             tv.setOnClickListener(v -> {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -470,8 +540,9 @@ public class MainActivity extends Activity {
                     setStatus("Copied the reply.");
                 }
             });
+            wrapper.addView(tv);
         }
-        transcript.addView(tv);
+        transcript.addView(wrapper);
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
     }
 

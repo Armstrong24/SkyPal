@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Talks to the AI service, runs tool calls, and keeps a short conversation history. */
 public class Brain {
@@ -50,6 +51,7 @@ public class Brain {
     private final List<JSONObject> history = new ArrayList<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private static final ExecutorService NET = Executors.newSingleThreadExecutor();
+    private final AtomicInteger generation = new AtomicInteger(0);
 
     public Brain(Context act, Prefs prefs, ActionExecutor exec) {
         this.act = act;
@@ -57,139 +59,44 @@ public class Brain {
         this.exec = exec;
     }
 
+    /**
+     * Stops the current command at once. Pending taps are dropped and the pointer hides.
+     * A late reply from the old command is thrown away.
+     */
+    public void cancel() {
+        generation.incrementAndGet();
+        exec.cancelRun();
+        TapPointer.cancelPending();
+    }
+
     public void send(String text, Callback cb) {
+        final String command = text == null ? "" : text;
         final String key = LlmClient.cleanKey(prefs.apiKey());
+        final int runId = generation.incrementAndGet();
         final long startedAt = System.currentTimeMillis();
-        final Callback done = (reply, ignored) -> {
-            long ms = System.currentTimeMillis() - startedAt;
-            HistoryStore.add(act, text, reply, ms);
-            cb.onReply(reply, ms);
-        };
 
-        // 0. Fast local WhatsApp to a contact by name (no AI round trips).
-        String[] waContact = LocalCommands.parseWhatsAppContact(text);
-        if (waContact != null) {
-            NET.execute(() -> {
-                String reply = exec.whatsappContact(waContact[0], waContact[1]);
-                addHistory("user", text);
-                addHistory("assistant", reply);
-                final String r = reply;
-                main.post(() -> done.onReply(r, 0));
-            });
-            return;
-        }
-
-        // 0b. "Open calculator and 12 times 8": show the taps on the phone screen.
-        final String calcExpr = MathEval.calculatorExpression(text);
-        if (calcExpr != null) {
-            NET.execute(() -> {
-                String reply;
-                if (ScreenService.isRunning()) {
-                    String typed = exec.calculator(calcExpr);
-                    if (typed.startsWith("I typed")) {
-                        reply = typed;
-                    } else {
-                        String ans = MathEval.trySolve(text);
-                        reply = (ans != null ? ans + " " : "") + typed;
-                    }
-                } else {
-                    String ans = MathEval.trySolve(text);
-                    reply = (ans != null ? ans + " " : "")
-                            + "Screen control is off, so I cannot tap the calculator. Turn it on in Settings.";
-                }
-                addHistory("user", text);
-                addHistory("assistant", reply);
-                main.post(() -> done.onReply(reply, 0));
-            });
-            return;
-        }
-
-        // 0c. "In Amazon tap on Search and type iPhone 16": works for any app, by voice or typed, with no AI.
-        final String[] appSearch = LocalCommands.parseAppSearch(text);
-        if (appSearch != null) {
-            NET.execute(() -> {
-                String reply = exec.appSearch(appSearch[0], appSearch[1], appSearch[2]);
-                addHistory("user", text);
-                addHistory("assistant", reply);
-                main.post(() -> done.onReply(reply, 0));
-            });
-            return;
-        }
-
-        // 1. Free local router: fast phone actions, no key and no network needed.
-        String local = LocalCommands.tryHandle(text, exec);
-        if (local != null) {
-            addHistory("user", text);
-            addHistory("assistant", local);
-            done.onReply(local, 0);
-            return;
-        }
-
-        // 2. No key: explain the limit in one short reply.
-        if (key.isEmpty()) {
-            done.onReply("I can open apps, set alarms and timers, and do other phone actions with no key. "
-                    + "For questions and longer tasks, open Settings and paste a free API key.", 0);
-            return;
-        }
-
-        // 3. Cloud AI with tools, on a background thread. Each step has a 12 second deadline.
+        // One worker thread keeps commands in order. Local actions run first, then cloud AI.
         NET.execute(() -> {
+            if (generation.get() != runId) {
+                return;
+            }
+            exec.beginRun(runId);
             try {
-                List<JSONObject> msgs = new ArrayList<>();
-                msgs.add(new JSONObject().put("role", "system").put("content", SYSTEM_PROMPT));
-                synchronized (history) {
-                    msgs.addAll(history);
+                String reply = executeCommand(command, key, runId);
+                if (reply == null || cancelled(runId)) {
+                    return;
                 }
-                msgs.add(new JSONObject().put("role", "user").put("content", text));
-                JSONArray tools = ActionExecutor.toolDefs();
-
-                String finalReply = null;
-                boolean ranTools = false;
-                for (int step = 0; step < 12; step++) {
-                    JSONObject msg = chatWithRetry(msgs, key, tools, step);
-                    if (msg == null) {
-                        throw new Exception("No reply from AI service");
+                long ms = System.currentTimeMillis() - startedAt;
+                HistoryStore.add(act, command, reply, ms);
+                main.post(() -> {
+                    if (generation.get() == runId) {
+                        cb.onReply(reply, ms);
                     }
-                    JSONArray toolCalls = msg.optJSONArray("tool_calls");
-                    String content = msg.optString("content", "").trim();
-
-                    if (toolCalls != null && toolCalls.length() > 0) {
-                        ranTools = true;
-                        JSONObject assistant = new JSONObject();
-                        assistant.put("role", "assistant");
-                        assistant.put("content", content.isEmpty() ? JSONObject.NULL : content);
-                        assistant.put("tool_calls", toolCalls);
-                        msgs.add(assistant);
-
-                        for (int j = 0; j < toolCalls.length(); j++) {
-                            JSONObject tc = toolCalls.getJSONObject(j);
-                            String id = tc.optString("id", "call_" + j);
-                            JSONObject fn = tc.optJSONObject("function");
-                            String name = fn != null ? fn.optString("name", "") : "";
-                            JSONObject args = new JSONObject();
-                            try {
-                                args = new JSONObject(fn != null ? fn.optString("arguments", "{}") : "{}");
-                            } catch (Exception ignore) {
-                            }
-                            String result = exec.execute(name, args);
-                            msgs.add(new JSONObject().put("role", "tool").put("tool_call_id", id).put("content", result));
-                        }
-                        continue;
-                    }
-
-                    finalReply = content;
-                    break;
-                }
-
-                if (finalReply == null || finalReply.isEmpty()) {
-                    finalReply = ranTools ? "I could not finish all the steps. Please look at the screen."
-                            : "Done.";
-                }
-                addHistory("user", text);
-                addHistory("assistant", finalReply);
-                final String reply = finalReply;
-                main.post(() -> done.onReply(reply, 0));
+                });
             } catch (Exception e) {
+                if (cancelled(runId)) {
+                    return;
+                }
                 String m = e.getMessage();
                 if (m == null || m.isEmpty()) {
                     m = e.getClass().getSimpleName();
@@ -198,9 +105,137 @@ public class Brain {
                     m = m.substring(0, 180);
                 }
                 final String err = friendlyError(m);
-                main.post(() -> done.onReply(err, 0));
+                final long ms = System.currentTimeMillis() - startedAt;
+                main.post(() -> {
+                    if (generation.get() == runId) {
+                        cb.onReply(err, ms);
+                    }
+                });
             }
         });
+    }
+
+    private boolean cancelled(int runId) {
+        return generation.get() != runId || exec.isCancelled();
+    }
+
+    /** Local fast paths first, then the cloud AI if a key is set. Runs on the worker thread. */
+    private String executeCommand(String text, String key, int runId) throws Exception {
+        // 0. Fast local WhatsApp to a contact by name (no AI round trips).
+        String[] waContact = LocalCommands.parseWhatsAppContact(text);
+        if (waContact != null) {
+            if (cancelled(runId)) {
+                return null;
+            }
+            return exec.whatsappContact(waContact[0], waContact[1]);
+        }
+
+        // 0b. "Open calculator and 12 times 8": show the taps on the phone screen.
+        final String calcExpr = MathEval.calculatorExpression(text);
+        if (calcExpr != null) {
+            if (cancelled(runId)) {
+                return null;
+            }
+            if (ScreenService.isRunning()) {
+                String typed = exec.calculator(calcExpr);
+                if (typed.startsWith("I typed")) {
+                    return typed;
+                }
+                String ans = MathEval.trySolve(text);
+                return (ans != null ? ans + " " : "") + typed;
+            }
+            String ans = MathEval.trySolve(text);
+            return (ans != null ? ans + " " : "")
+                    + "Screen control is off, so I cannot tap the calculator. Turn it on in Settings.";
+        }
+
+        // 0c. "In Amazon tap on Search and type iPhone 16": works for any app, by voice or typed, with no AI.
+        String[] appSearch = LocalCommands.parseAppSearch(text);
+        if (appSearch != null) {
+            if (cancelled(runId)) {
+                return null;
+            }
+            return exec.appSearch(appSearch[0], appSearch[1], appSearch[2]);
+        }
+
+        // 1. Free local router: fast phone actions, no key and no network needed.
+        String local = LocalCommands.tryHandle(text, exec);
+        if (local != null) {
+            return local;
+        }
+
+        // 2. No key: explain the limit in one short reply.
+        if (key.isEmpty()) {
+            return "I can open apps, set alarms and timers, and do other phone actions with no key. "
+                    + "For questions and longer tasks, open Settings and paste a free API key.";
+        }
+
+        // 3. Cloud AI with tools. Each step has a 12 second deadline.
+        List<JSONObject> msgs = new ArrayList<>();
+        msgs.add(new JSONObject().put("role", "system").put("content", SYSTEM_PROMPT));
+        synchronized (history) {
+            msgs.addAll(history);
+        }
+        msgs.add(new JSONObject().put("role", "user").put("content", text));
+        JSONArray tools = ActionExecutor.toolDefs();
+
+        String finalReply = null;
+        boolean ranTools = false;
+        for (int step = 0; step < 12; step++) {
+            if (cancelled(runId)) {
+                return null;
+            }
+            JSONObject msg = chatWithRetry(msgs, key, tools, step);
+            if (cancelled(runId)) {
+                return null;
+            }
+            if (msg == null) {
+                throw new Exception("No reply from AI service");
+            }
+            JSONArray toolCalls = msg.optJSONArray("tool_calls");
+            String content = msg.optString("content", "").trim();
+
+            if (toolCalls != null && toolCalls.length() > 0) {
+                ranTools = true;
+                JSONObject assistant = new JSONObject();
+                assistant.put("role", "assistant");
+                assistant.put("content", content.isEmpty() ? JSONObject.NULL : content);
+                assistant.put("tool_calls", toolCalls);
+                msgs.add(assistant);
+
+                for (int j = 0; j < toolCalls.length(); j++) {
+                    if (cancelled(runId)) {
+                        return null;
+                    }
+                    JSONObject tc = toolCalls.getJSONObject(j);
+                    String id = tc.optString("id", "call_" + j);
+                    JSONObject fn = tc.optJSONObject("function");
+                    String name = fn != null ? fn.optString("name", "") : "";
+                    JSONObject args = new JSONObject();
+                    try {
+                        args = new JSONObject(fn != null ? fn.optString("arguments", "{}") : "{}");
+                    } catch (Exception ignore) {
+                    }
+                    String result = exec.execute(name, args);
+                    if (cancelled(runId)) {
+                        return null;
+                    }
+                    msgs.add(new JSONObject().put("role", "tool").put("tool_call_id", id).put("content", result));
+                }
+                continue;
+            }
+
+            finalReply = content;
+            break;
+        }
+
+        if (finalReply == null || finalReply.isEmpty()) {
+            finalReply = ranTools ? "I could not finish all the steps. Please look at the screen."
+                    : "Done.";
+        }
+        addHistory("user", text);
+        addHistory("assistant", finalReply);
+        return finalReply;
     }
 
     /**

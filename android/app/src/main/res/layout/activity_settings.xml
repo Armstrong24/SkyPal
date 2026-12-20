@@ -20,20 +20,35 @@
             android:id="@+id/btnBack"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:background="@drawable/bg_glass_chip"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:paddingLeft="15dp"
             android:paddingTop="8dp"
+            android:paddingRight="16dp"
             android:paddingBottom="8dp"
-            android:text="← Back"
-            android:textColor="@color/accent2"
-            android:textSize="15sp" />
+            android:text="←  Back"
+            android:textColor="@color/text"
+            android:textSize="13sp" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="16dp"
+            android:fontFamily="sans-serif-medium"
             android:text="Settings"
             android:textColor="@color/text"
-            android:textSize="24sp"
+            android:textSize="28sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Free phone control. Your key. Your rules."
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
 
         <TextView
             android:layout_width="match_parent"
@@ -48,7 +63,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Pick a free provider and paste its API key. The key stays on this phone only. Phone actions work without a key. No free key is truly unlimited: all free services have a daily or per-minute limit. If one provider says the limit was reached, wait a minute or switch to another free provider."
+            android:text="Pick a free provider and paste its key. The key stays on this phone. Phone actions work with no key. Free services have limits: if one says the limit was reached, wait a minute or switch provider."
             android:textColor="@color/muted"
             android:textSize="13sp" />
 
@@ -166,7 +181,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
-            android:text="VOICE INPUT (OFFLINE)"
+            android:text="VOICE INPUT"
             android:textColor="@color/accent2"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -304,7 +319,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="Turn on the accessibility service to let SkyPal read your screen and tap text for you, like OpenAI Skydive on a computer."
+            android:text="Turn on screen control to let SkyPal read your screen, tap and type for you. A soft pearl pointer shows each tap, type, swipe and scroll. It only acts when you give a command. It never taps Send, Pay, Buy, Order or Delete on its own."
             android:textColor="@color/muted"
             android:textSize="13sp" />
 
@@ -352,7 +367,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="The floating mic is a small mic bubble at the top centre of the screen. It stays on top when you open other apps. Tap it to talk. Drag it to move it. Use the red stop button to stop. Use the eye button to hide the mic. Hold the bubble to close it."
+            android:text="The floating bot is a small glass dock at the top of the screen. It stays on top when you open other apps. Tap the orb to talk, drag it to move it, tap the red button to stop, tap the eye to hide, and hold the orb to close it. When screen control is on, its pill also shows each step SkyPal takes."
             android:textColor="@color/muted"
             android:textSize="13sp" />
 
@@ -363,7 +378,7 @@
             android:layout_marginTop="10dp"
             android:background="@drawable/bg_button2"
             android:stateListAnimator="@null"
-            android:text="Allow display over other apps (floating mic)"
+            android:text="Allow display over other apps (floating orb)"
             android:textAllCaps="false"
             android:textColor="@color/text"
             android:textSize="14sp" />

@@ -1,12 +1,12 @@
 # SkyPal
 
-SkyPal is a voice copilot for Android. Tap the big bot face in the app to turn on the floating bot, then talk. SkyPal opens apps, sets alarms, sends messages, reads your screen, answers questions and runs multi-step tasks.
+SkyPal is a voice copilot for Android. Tap the glass orb in the app to turn on the floating bot, then talk. SkyPal opens apps, sets alarms, sends messages, reads your screen, answers questions and runs multi-step tasks. A pearl pointer shows each tap, type, scroll and swipe on the screen.
 
 It is a native Java Android app. Voice input uses Groq Whisper when you add a free Groq key (best for all English accents) and falls back to a built-in offline model (Sherpa-ONNX streaming Zipformer + Silero VAD). The **"Hey SkyPal"** wake word works while the floating bot is on. Phone actions and screen tasks run on the phone. Your API keys are the fallback for open questions and hard tasks.
 
-- **Latest version:** 2.8 (versionCode 19)
-- **APK size:** 45,756,933 bytes (about 46 MB; arm64 phones only; the offline speech model is inside)
-- **SHA-256:** `4b0b6ee2ef152aac064ee7bb9b7775dc22f5f7b6bffd90d73179d10d063e287b`
+- **Latest version:** 2.9 (versionCode 20)
+- **APK size:** 45,778,897 bytes (about 46 MB; arm64 phones only; the offline speech model is inside)
+- **SHA-256:** `27bd1a02fac06c0bfb5f5b830b06ff7816256884162974c7c986dd8c46e829a2`
 - **Minimum Android:** 8.0 (API 26)
 - **Target Android:** 16 (API 36)
 - **Signing key:** same key as v1.x (certificate SHA-256 `b3a00d80474745d7098262eaac53f5c8bb8245a705462ffe1981b2e2546ae435`)
@@ -15,7 +15,7 @@ It is a native Java Android app. Voice input uses Groq Whisper when you add a fr
 
 | Link | What it is |
 | --- | --- |
-| [SkyPal-v2.8.apk](https://skydive-mini-apk-download-pto95h-preview.freebuff.site/) | The latest APK. Open this link on your phone. |
+| [SkyPal-v2.9.apk](https://skydive-mini-apk-download-pto95h-preview.freebuff.site/) | The latest APK. Open this link on your phone. |
 | [Download page](https://skydive-mini-apk-download-pto95h-preview.freebuff.site/) | The same file on a simple page with the install steps. |
 
 Older APKs (v1.0 to v1.9) are on the download page too.
@@ -27,7 +27,7 @@ SkyPal is free for users. We target stores that cost no money to join: Samsung G
 ## Install the APK
 
 1. Open the download link on your Android phone.
-2. Download `SkyPal-v2.8.apk`.
+2. Download `SkyPal-v2.9.apk`.
 3. Open the file. Your phone may ask for permission to install unknown apps. Allow it for your browser or file manager.
 4. Tap **Install**.
 5. Open **SkyPal** and allow the microphone permission.
@@ -36,37 +36,46 @@ To update from an older version, install the new APK over the old one. The signi
 
 ## Set up SkyPal
 
-### 1. Floating bot face
+### 1. Floating glass orb
 
-The bot face floats over other apps, so you can talk from any screen.
+The glass orb floats over other apps in a small glass dock, so you can talk from any screen.
 
 1. Open SkyPal. Allow the microphone permission and the notification permission when the phone asks.
 2. Turn on **Allow display over other apps** for SkyPal.
-3. Tap the big bot face in the app. The floating bot appears at the top centre of the screen and stays there when you open other apps. It does not turn on by itself when you open the app.
+3. Tap the orb in the app. The floating glass dock appears at the top centre of the screen and stays there when you open other apps. It does not turn on by itself when you open the app.
 
-Use the bot face:
+Use the orb:
 
 - **Say "Hey SkyPal"** to start talking. Say the wake word and your command together, like "Hey SkyPal, navigate to Connaught Place". A short tone plays when it hears you, and another plays when the task ends. The wake word also works when the bot is hidden as a dot. Turn the wake word off in **Settings** to save battery.
-- **Tap** it to talk.
+- **Tap** the orb to talk. Its face shows the state: calm when ready, pulsing rings when listening, and a turning arc while it works.
 - **Drag** it to move it.
-- **Red Stop button** stops the current task or speech.
-- **Eye button** hides the bot. It becomes a small dot. Tap the dot to show it again.
-- **Hold** the bot to close it.
+- **Red Stop button** cancels the current task at once, drops queued taps and hides the pointer.
+- **Eye button** hides the orb. It becomes a small orb dot. Tap the dot to show it again.
+- **Hold** the orb to close it.
 
-### 2. Screen control (optional)
+The small pill under the orb shows what SkyPal is doing, for example "Opening Amazon", "Tap Search", "Typing iPhone 16" or the reply.
 
-Screen control lets SkyPal read the screen and tap items for you.
+### 2. Screen control and pearl pointer (optional)
+
+Screen control lets SkyPal read the screen and tap items for you. With screen control on, a soft pearl pointer floats over other apps while SkyPal works.
+
+- The pearl glides to the target, then ripples when it taps.
+- For typing, it moves to the text box and shows the words it types, with a small caret in the pearl.
+- For a swipe, it leaves a short glowing trail.
+- A small glass label shows the step, such as "Tap Search", "Scroll down" or "Opening WhatsApp".
+- The pointer takes no touch input. Your own touches pass through it.
+- The floating orb's pill shows the same step when the floating bot is on.
 
 1. Open **Settings** in SkyPal and tap **Open Accessibility settings**.
 2. Find **SkyPal screen control** under Installed apps or Downloaded apps.
 3. Turn it on and tap **Allow**.
-4. Go back to SkyPal. Say "What's on my screen?" or "Tap Send".
+4. Go back to SkyPal. Say "What's on my screen?", "Tap Send" or "Open calculator and 12 times 8".
 
 If the switch is greyed out on Android 13 or newer: open **App info** in SkyPal Settings, tap the three dots, then tap **Allow restricted settings**.
 
 If Android turns the service off by itself: open **App info** and set **Battery** to **Unrestricted**.
 
-The service only reads or taps the screen when you give a command. It does not watch your screen in the background.
+The service only reads, taps or shows the pointer when you give a command. It does not watch your screen in the background.
 
 ### 3. AI brain key (optional)
 
@@ -135,12 +144,14 @@ In **Settings** you can set:
 
 **With screen control:**
 
+- Pearl pointer: watch every tap, type, scroll and swipe. It glides, ripples and names the step, so you always know what SkyPal is doing
 - Read the screen: "What's on my screen?"
 - Tap by text: "Tap Send", "Click Sign in"
 - Type text and press Enter
 - Scroll up or down
 - Go back, go home, show recent apps
 - Run steps on screen: "Open calculator and 12 times 8"
+- Tap the red Stop button to cancel the task and drop queued taps
 
 **Smart tasks with screen control (normal English):**
 
@@ -240,22 +251,24 @@ android/                       Android app (Java; Sherpa-ONNX for offline speech
   app/build.gradle             App config and signing
   app/src/main/AndroidManifest.xml
   app/src/main/java/com/skydive/mini/
-    MainActivity.java          Main screen, big bot button, speech
-    OverlayService.java        Floating bot, Stop/Hide buttons, TTS
+    MainActivity.java          Glass UI, hero orb, quick chips, speech
+    OverlayService.java        Floating glass dock, animated orb, Stop/Hide, step pill, TTS
+    BotOrbView.java            Animated glass orb face (idle, listening, working)
+    TapPointer.java            Pearl pointer overlay: glide, ripple, swipe trail, step labels
     OfflineStt.java            Mic, Silero VAD gate, 1.1 s end wait, wake word, Groq Whisper race, Zipformer STT
     LocalAnswers.java          Unit changes, world clock, battery and storage answers
     GroqWhisper.java           Groq Whisper speech-to-text client (WAV upload)
-    Brain.java                 Local fast paths and AI tool loop (12 second AI step deadline)
+    Brain.java                 Local fast paths, AI tool loop (12 second step deadline), task cancel
     HistoryStore.java          Last 20 commands with reply and time (History button)
     LocalCommands.java         Local command router (regex, speech-slip fixes, Hindi-English commands)
     MathEval.java              Local math evaluator
     LlmClient.java             OpenAI-compatible chat client (FreeAI, Groq, Gemini, OpenRouter; adapts fields per model)
     CloudStt.java              Older Groq Whisper class (kept for reference, not used)
-    ActionExecutor.java        Phone actions and AI tool schema
-    ScreenService.java         Accessibility screen control
+    ActionExecutor.java        Phone actions, AI tool schema, smart waits, cancel checks
+    ScreenService.java         Accessibility screen control with pointer-led taps, typing, scroll and swipe
     SettingsActivity.java      Settings screen
     Prefs.java                 Saved settings
-  app/src/main/res/            Layouts, colors, icons, bot face
+  app/src/main/res/            Glass layouts, colors, drawables and icons
 STORES.md                      Free store steps and listing text
 site/index.html                Download page
 apk-site/                      Download page deploy files (worker, manifest, assets)
@@ -263,14 +276,16 @@ apk-site/                      Download page deploy files (worker, manifest, ass
 
 ## How it works
 
-1. You speak or type. Speech goes through `OfflineStt`: 16 kHz mic capture, Silero VAD noise gate, and either Groq Whisper (when a Groq key is set) or streaming Zipformer transcription. Partial and final text go to the same command handler. The floating bot turns on in wake mode only when you tap the big bot face.
-2. `Brain` first tries local fast paths: phone commands, math, time, WhatsApp by name. These need no network and no key.
+1. You speak or type. Speech goes through `OfflineStt`: 16 kHz mic capture, Silero VAD noise gate, and either Groq Whisper (when a Groq key is set) or streaming Zipformer transcription. Partial and final text go to the same command handler. The floating bot turns on in wake mode only when you tap the orb.
+2. `Brain` runs each command on one worker thread. It first tries local fast paths: phone commands, math, time, WhatsApp by name, calculator and app search. These need no network and no key. The red Stop button cancels the run and drops queued taps.
 3. If the request needs AI, `LlmClient` calls your OpenAI-compatible provider with a short system prompt and a small tool list. Each call has a hard 12 second deadline, so a slow model never makes you wait.
-4. The AI picks tools. `ActionExecutor` runs them. The loop stops after at most 12 tool steps.
-5. Replies are shown on screen and spoken with the phone's text-to-speech.
+4. The AI picks tools. `ActionExecutor` runs them. The loop stops after at most 12 tool steps. Screen actions wait for the real text box or key instead of fixed sleeps, so most tasks start faster.
+5. When screen control is on, `TapPointer` shows each tap, type, scroll and swipe with a pearl, ripple, trail and short label. `BotOrbView` draws the animated glass orb.
+6. Replies are shown on screen and spoken with the phone's text-to-speech.
 
 ## Version history
 
+- **2.9** – Fresh glass UI and a new animated glass orb bot. A pearl tap pointer now floats over other apps, so you can see every tap, type, scroll and swipe. It glides to the target, ripples on a tap, follows a swipe with a glowing trail, and shows a short label such as "Tap Search", "Typing iPhone 16" or "Opening WhatsApp". The floating orb's pill shows the same step. The red Stop button now cancels the running task, drops queued taps and hides the pointer. Faster: app search and typing wait for the real text box and start as soon as it is ready, calculator keys run without fixed gaps, and screen work no longer blocks the main thread. The main screen, Settings and floating dock have a cleaner glass look, with quick example chips. The pearl pointer takes the idea of a visible cursor from Freedive on Android (seen in Levi's X post); the pointer is SkyPal's own code, with no Freedive code copied. Ideas from Skydive for iOS (Apache-2.0, no code copied): glass orb states for idle, listening and working, live step feedback, a cancel gate, and showing each step before it runs. Same signing key; your settings stay.
 - **2.8** – FreeAI is a built-in provider (`https://www.freeai.com/api/v1`, model `auto/coding:free`). You can pick `subq-savant-1.4` or any chat model from the model list. The app fixes missing `/api/v1` in FreeAI links, retries the backup FreeAI host, and cleans model names such as "SubQ Savant 1.4" to `subq-savant-1.4`. SubQ Savant calls skip the fixed temperature and token cap and ask for low reasoning. The model list hides models that cannot chat. If a model rejects an optional field (temperature, token limit, reasoning, tool choice or tools), the request retries without it, so every chat model in the list can be called. 307 and 308 redirects keep the POST body. New local app search commands work by voice or typing for any app with a Search box, with no key: "In Amazon tap on Search and Type Iphone 16", "Open Flipkart and search shoes", "search shoes on Myntra". SkyPal opens the app, taps Search, types the words and starts the search. It never taps Buy, Order or Pay. The AI prompt also covers app search. Everything from 2.7 stays.
 - **2.7** – Fixed the v2.6 voice and app problems, and added free phone tools (Freedive used as a reference only). The offline speech model is back to the fast model from v2.5. Groq Whisper is the main voice input when a Groq key is set: the phone words show at once, then Whisper replaces them inside about 4.5 seconds (6 seconds when the phone words are empty or missed a number). The AI step deadline is raised from 3 seconds to 12 seconds, so typed commands and normal questions no longer stop with "The AI was too slow". Opening the app no longer jumps back to the home screen while the floating bot is on, and an old assistant launch is cleared. Unit changes ("5 miles to km", "100 F to C"), world clock ("what time is it in Tokyo", "9 am in London to Tokyo") and phone answers (battery, charging, storage, uptime, Android version) now run on the phone with no key. SkyPal's own code for these tools uses Freedive (MIT) only as a reference; no freedive code is copied. The v2.6 wait-until-you-finish fix, Hindi-English commands, speech-slip fixes and English (India) default stay.
 - **2.6** – Wait until you finish talking, new Hindi-English commands and speech-slip fixes. The offline model swap in 2.6 was slow and unreliable on some phones and is reverted in 2.7.

@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /** Small OpenAI-compatible chat client. Works with Groq, Gemini, OpenRouter, FreeAI and custom endpoints. */
 public class LlmClient {
 
-    private static final String UA = "SkyPal/2.8 (Android)";
+    private static final String UA = "SkyPal/2.9 (Android)";
     private static final int MAX_PARAM_RETRIES = 6;
 
     /** Cleans a pasted key: removes spaces, newlines, quotes and a leading "Bearer". */

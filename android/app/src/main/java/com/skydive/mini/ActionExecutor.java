@@ -31,11 +31,26 @@ public class ActionExecutor {
         void onDone(String result);
     }
 
+    private static final int CANCELLED = -1;
     private final Context act;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private volatile int activeRun = 0;
 
     public ActionExecutor(Context act) {
         this.act = act;
+    }
+
+    /** Starts a new command. The red Stop button sets the run to cancelled. */
+    public void beginRun(int runId) {
+        activeRun = runId;
+    }
+
+    public void cancelRun() {
+        activeRun = CANCELLED;
+    }
+
+    public boolean isCancelled() {
+        return activeRun == CANCELLED;
     }
 
     // ---------- Tool schema for the AI ----------
@@ -175,33 +190,29 @@ public class ActionExecutor {
 
     // ---------- Execution ----------
 
-    /** Runs an action. Safe to call from a background thread; the work is moved to the main thread. */
+    /**
+     * Runs an action on the calling worker thread. Screen work posts itself to the main thread,
+     * so the main thread stays free and the pearl pointer can animate. Safe to call from any thread.
+     */
     public String execute(String name, JSONObject args) {
+        if (isCancelled()) {
+            return "Stopped.";
+        }
         if ("wait".equals(name)) {
             return waitMs(args == null ? 600 : args.optInt("ms", 600));
         }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            return run(name, args);
-        }
-        final String[] result = new String[1];
-        final CountDownLatch latch = new CountDownLatch(1);
-        main.post(() -> {
-            try {
-                result[0] = run(name, args);
-            } catch (Throwable t) {
-                result[0] = "Error: " + t.getMessage();
-            } finally {
-                latch.countDown();
-            }
-        });
         try {
-            latch.await(12, TimeUnit.SECONDS);
-        } catch (InterruptedException ignore) {
+            return run(name, args);
+        } catch (Throwable t) {
+            String m = t.getMessage();
+            return "Error: " + (m == null || m.isEmpty() ? t.getClass().getSimpleName() : m);
         }
-        return result[0] != null ? result[0] : "The action timed out.";
     }
 
     private String run(String name, JSONObject a) {
+        if (isCancelled()) {
+            return "Stopped.";
+        }
         try {
             switch (name) {
                 case "open_app":
@@ -307,6 +318,7 @@ public class ActionExecutor {
                 nav.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 if (nav.resolveActivity(pm) != null) {
                     act.startActivity(nav);
+                    TapPointer.announce("Opening route to " + dest);
                     return "Starting navigation to " + dest + ".";
                 }
             }
@@ -315,6 +327,7 @@ public class ActionExecutor {
             geo.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             if (geo.resolveActivity(pm) != null) {
                 act.startActivity(geo);
+                TapPointer.announce("Opening Maps");
                 if (directions) {
                     String web = "https://www.google.com/maps/dir/?api=1&destination=" + encoded;
                     Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(web));
@@ -338,9 +351,17 @@ public class ActionExecutor {
 
     public String waitMs(int ms) {
         int t = Math.max(100, Math.min(3000, ms));
-        try {
-            Thread.sleep(t);
-        } catch (InterruptedException ignore) {
+        long end = System.currentTimeMillis() + t;
+        while (System.currentTimeMillis() < end) {
+            if (isCancelled()) {
+                return "Stopped.";
+            }
+            try {
+                Thread.sleep(Math.min(50L, Math.max(1L, end - System.currentTimeMillis())));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return "Stopped.";
+            }
         }
         return "Waited " + t + " ms.";
     }
@@ -422,7 +443,9 @@ public class ActionExecutor {
         } catch (Exception e) {
             return "Could not open " + best.loadLabel(pm) + ".";
         }
-        return "Opened " + best.loadLabel(pm) + ".";
+        String openedLabel = best.loadLabel(pm).toString();
+        TapPointer.announce("Opening " + openedLabel);
+        return "Opened " + openedLabel + ".";
     }
 
     public String openUrl(String url) {
@@ -437,6 +460,7 @@ public class ActionExecutor {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(u));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             act.startActivity(i);
+            TapPointer.announce("Opening link");
             return "Opened " + u + ".";
         } catch (Exception e) {
             return "Could not open that link.";
@@ -453,6 +477,7 @@ public class ActionExecutor {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             act.startActivity(i);
+            TapPointer.announce("Searching for " + q);
             return "Searching the web for " + q + ".";
         } catch (Exception e) {
             return "Could not open the browser.";
@@ -529,6 +554,7 @@ public class ActionExecutor {
             Intent i = new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", n, null));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             act.startActivity(i);
+            TapPointer.announce("Opening dialer");
             return "Opening the dialer for " + n + ". Tap call to start.";
         } catch (Exception e) {
             return "Could not open the dialer.";
@@ -545,6 +571,7 @@ public class ActionExecutor {
             i.putExtra("sms_body", message == null ? "" : message);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             act.startActivity(i);
+            TapPointer.announce("Opening Messages");
             return "Opening Messages with your text ready. Tap send.";
         } catch (Exception e) {
             return "Could not open the messaging app.";
@@ -565,6 +592,7 @@ public class ActionExecutor {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             act.startActivity(i);
+            TapPointer.announce("Opening WhatsApp");
             return "Opening WhatsApp with your message ready. Tap send.";
         } catch (Exception e) {
             return "Could not open WhatsApp.";
@@ -576,6 +604,9 @@ public class ActionExecutor {
      * Uses screen control. Run on a background thread.
      */
     public String whatsappContact(String contact, String message) {
+        if (isCancelled()) {
+            return "Stopped.";
+        }
         if (!ScreenService.isRunning()) {
             return ScreenService.OFF_MSG;
         }
@@ -594,40 +625,55 @@ public class ActionExecutor {
         if (!opened.startsWith("Opened")) {
             return "Could not open WhatsApp.";
         }
-        try {
-            Thread.sleep(2000);
-        } catch (InterruptedException ignore) {
+        // Wait only until a text box is ready, up to 2.4 seconds.
+        ScreenService.waitForEditable(2400);
+        if (isCancelled()) {
+            return "Stopped.";
         }
         ScreenService.tapAny("search", "Search", "new chat", "New chat");
-        try {
-            Thread.sleep(700);
-        } catch (InterruptedException ignore) {
+        ScreenService.waitForEditable(900);
+        if (isCancelled()) {
+            return "Stopped.";
         }
         String typedName = ScreenService.typeText(c, "", false);
         if (typedName == null || typedName.toLowerCase(Locale.ROOT).contains("could not")
                 || typedName.toLowerCase(Locale.ROOT).contains("no text")) {
             ScreenService.typeText(c, "search", false);
         }
-        try {
-            Thread.sleep(1700);
-        } catch (InterruptedException ignore) {
+        if (isCancelled()) {
+            return "Stopped.";
         }
-        String tapContact = ScreenService.clickText(c);
-        if (tapContact.toLowerCase(Locale.ROOT).contains("could not find")) {
+        // Results can show up at any moment. Try the contact a few times, fast.
+        String tapContact = "";
+        for (int i = 0; i < 8; i++) {
+            if (isCancelled()) {
+                return "Stopped.";
+            }
+            tapContact = ScreenService.clickText(c);
+            if (tapContact.toLowerCase(Locale.ROOT).startsWith("tapped")) {
+                break;
+            }
+            try {
+                Thread.sleep(220);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return "Stopped.";
+            }
+        }
+        if (!tapContact.toLowerCase(Locale.ROOT).startsWith("tapped")) {
             return "I opened WhatsApp, but I could not find " + c + ". Check the name and try again.";
         }
-        try {
-            Thread.sleep(1300);
-        } catch (InterruptedException ignore) {
+        ScreenService.waitForEditable(1500);
+        if (isCancelled()) {
+            return "Stopped.";
         }
         String typedMsg = ScreenService.typeText(m, "message", false);
         if (typedMsg == null || typedMsg.toLowerCase(Locale.ROOT).contains("could not")
                 || typedMsg.toLowerCase(Locale.ROOT).contains("no text")) {
             ScreenService.typeText(m, "", false);
         }
-        try {
-            Thread.sleep(600);
-        } catch (InterruptedException ignore) {
+        if (isCancelled()) {
+            return "Stopped.";
         }
         String sendRes = ScreenService.clickText("send");
         if (sendRes.toLowerCase(Locale.ROOT).startsWith("tapped")) {
@@ -672,6 +718,9 @@ public class ActionExecutor {
      * Works on any app that has a visible Search box. Run on a background thread.
      */
     public String appSearch(String app, String control, String text) {
+        if (isCancelled()) {
+            return "Stopped.";
+        }
         String appName = app == null ? "" : app.trim();
         String ctl = control == null || control.trim().isEmpty() ? "search" : control.trim();
         String q = text == null ? "" : text.trim();
@@ -686,26 +735,34 @@ public class ActionExecutor {
             return opened;
         }
         String shown = appName.substring(0, 1).toUpperCase(Locale.ROOT) + appName.substring(1);
-        try {
-            Thread.sleep(2600);
-        } catch (InterruptedException ignore) {
+
+        // Start the moment a text box is ready. No fixed 2.6 second wait.
+        boolean boxReady = ScreenService.waitForEditable(2600);
+        if (isCancelled()) {
+            return "Stopped.";
         }
-        String typed = ScreenService.typeText(q, ctl, true);
+        String typed = boxReady ? ScreenService.typeText(q, ctl, true) : "";
         if (typed == null) {
             typed = "";
         }
         if (!typed.startsWith("Typed")) {
-            // Some apps open the Search page after a tap. Tap it, then type in the new box.
+            // Some apps open the Search page after a tap. Tap it, wait for the new box, then type.
             ScreenService.tapAny(ctl, "Search", "Search " + shown, "Search " + shown + ".in",
                     "Search for products", "Search or type URL");
-            try {
-                Thread.sleep(800);
-            } catch (InterruptedException ignore) {
+            if (isCancelled()) {
+                return "Stopped.";
             }
-            typed = ScreenService.typeText(q, "", true);
+            if (ScreenService.waitForEditable(1400)) {
+                typed = ScreenService.typeText(q, "", true);
+            } else {
+                typed = "";
+            }
             if (typed == null) {
                 typed = "";
             }
+        }
+        if (isCancelled()) {
+            return "Stopped.";
         }
         String low = typed.toLowerCase(Locale.ROOT);
         if (low.startsWith("typed the text and pressed enter")) {
@@ -741,16 +798,15 @@ public class ActionExecutor {
         if (!opened.startsWith("Opened")) {
             return opened;
         }
-        try {
-            Thread.sleep(1900);
-        } catch (InterruptedException ignore) {
-        }
-        ScreenService.tapAny("clear", "ac", "c");
-        try {
-            Thread.sleep(150);
-        } catch (InterruptedException ignore) {
+        // The clear key appears when the calculator is ready. Retry fast instead of a fixed 1.9 s sleep.
+        tapRetry(new String[]{"clear", "ac", "c"}, 16);
+        if (isCancelled()) {
+            return "Stopped.";
         }
         for (int i = 0; i < expr.length(); i++) {
+            if (isCancelled()) {
+                return "Stopped.";
+            }
             String[] aliases = calcKeys(expr.charAt(i));
             if (aliases == null) {
                 return "I can only type numbers and + - * / % into the calculator.";
@@ -758,29 +814,36 @@ public class ActionExecutor {
             if (!tapRetry(aliases, 12)) {
                 return "I opened the calculator, but I could not tap all the keys. The calculator layout may be different on this phone.";
             }
-            try {
-                Thread.sleep(140);
-            } catch (InterruptedException ignore) {
-            }
+        }
+        if (isCancelled()) {
+            return "Stopped.";
         }
         if (!tapRetry(new String[]{"equals", "="}, 12)) {
             return "I typed the numbers, but I could not find the equals key.";
         }
+        if (isCancelled()) {
+            return "Stopped.";
+        }
         try {
-            Thread.sleep(350);
+            Thread.sleep(90);
         } catch (InterruptedException ignore) {
         }
         return "I typed " + prettyMath(expr) + " in the calculator.";
     }
 
-    private static boolean tapRetry(String[] aliases, int tries) {
+    private boolean tapRetry(String[] aliases, int tries) {
         for (int i = 0; i < tries; i++) {
+            if (isCancelled()) {
+                return false;
+            }
             if (ScreenService.tapAny(aliases)) {
                 return true;
             }
             try {
-                Thread.sleep(220);
-            } catch (InterruptedException ignore) {
+                Thread.sleep(150);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
             }
         }
         return false;
@@ -925,6 +988,7 @@ public class ActionExecutor {
             Intent i = new Intent(action);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             act.startActivity(i);
+            TapPointer.announce("Opening settings");
             return "Opened settings.";
         } catch (Exception e) {
             return "Could not open that settings page.";

@@ -45,8 +45,10 @@ public class OverlayService extends Service {
 
     private static final String CHANNEL_ID = "skydive_floating";
     private static final int NOTIF_ID = 41;
-    private static final int BUBBLE_DP = 58;
-    private static final int SIDE_BTN_DP = 38;
+    private static final int BUBBLE_DP = 62;
+    private static final int SIDE_BTN_DP = 34;
+    private static final int DOCK_PAD_DP = 8;
+    private static final int DOCK_GAP_DP = 6;
 
     private static OverlayService instance;
 
@@ -59,7 +61,7 @@ public class OverlayService extends Service {
     private WindowManager.LayoutParams params;
     private LinearLayout container;
     private LinearLayout row;
-    private ImageButton bubble;
+    private BotOrbView bubble;
     private ImageButton btnStop;
     private ImageButton btnHide;
     private TextView pill;
@@ -99,6 +101,11 @@ public class OverlayService extends Service {
         wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         startInForeground();
         showBubble();
+        TapPointer.setStepListener(label -> main.post(() -> {
+            if (!hidden) {
+                showPill(label, 1600);
+            }
+        }));
         initTts();
         try {
             tones = new ToneGenerator(AudioManager.STREAM_MUSIC, 55);
@@ -133,7 +140,7 @@ public class OverlayService extends Service {
                 }
                 startListening();
             }
-        }, 350);
+        }, 120);
         return START_STICKY;
     }
 
@@ -141,6 +148,10 @@ public class OverlayService extends Service {
     public void onDestroy() {
         if (instance == this) {
             instance = null;
+        }
+        TapPointer.setStepListener(null);
+        if (brain != null) {
+            brain.cancel();
         }
         main.removeCallbacksAndMessages(null);
         stopListeningQuiet();
@@ -197,7 +208,7 @@ public class OverlayService extends Service {
                 : new Notification.Builder(this);
         b.setSmallIcon(R.drawable.ic_mic)
                 .setContentTitle("SkyPal floating bot is on")
-                .setContentText("Tap the bot or say Hey SkyPal. Red = stop. Eye = hide.")
+                .setContentText("Tap the orb or say Hey SkyPal. The pearl pointer shows each tap.")
                 .setOngoing(true);
         Notification n = b.build();
         if (Build.VERSION.SDK_INT >= 29) {
@@ -209,59 +220,65 @@ public class OverlayService extends Service {
 
     // ---------- Floating bubble ----------
 
+    private int dockWidth() {
+        return dp(SIDE_BTN_DP * 2 + BUBBLE_DP + DOCK_PAD_DP * 2 + DOCK_GAP_DP * 2);
+    }
+
     private void showBubble() {
         container = new LinearLayout(this);
         container.setOrientation(LinearLayout.VERTICAL);
         container.setGravity(Gravity.CENTER_HORIZONTAL);
 
+        // One compact glass dock holds the stop button, the orb and the hide button.
         row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackgroundResource(R.drawable.bg_float_dock);
+        row.setPadding(dp(DOCK_PAD_DP), dp(6), dp(DOCK_PAD_DP), dp(6));
+        if (Build.VERSION.SDK_INT >= 21) {
+            row.setElevation(dp(12));
+        }
 
         // Stop button (left side).
         btnStop = new ImageButton(this);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(SIDE_BTN_DP), dp(SIDE_BTN_DP));
-        slp.rightMargin = dp(6);
+        slp.rightMargin = dp(DOCK_GAP_DP);
         btnStop.setLayoutParams(slp);
-        btnStop.setBackgroundResource(R.drawable.bg_stop_circle);
+        btnStop.setBackgroundResource(R.drawable.bg_stop_glass);
         btnStop.setImageResource(R.drawable.ic_stop);
         btnStop.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        btnStop.setPadding(dp(9), dp(9), dp(9), dp(9));
-        btnStop.setContentDescription("Stop listening");
-        btnStop.setAlpha(0.45f);
+        btnStop.setPadding(dp(8), dp(8), dp(8), dp(8));
+        btnStop.setContentDescription("Stop");
+        btnStop.setAlpha(0.8f);
         if (Build.VERSION.SDK_INT >= 21) {
-            btnStop.setElevation(dp(6));
+            btnStop.setElevation(dp(4));
         }
         btnStop.setOnClickListener(v -> stopEverything());
 
-        // Main mic / logo button.
-        int size = dp(BUBBLE_DP);
-        bubble = new ImageButton(this);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(size, size);
+        // Main orb: tap to talk, drag to move, hold to close.
+        bubble = new BotOrbView(this);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(BUBBLE_DP), dp(BUBBLE_DP));
         bubble.setLayoutParams(blp);
-        bubble.setBackgroundResource(R.drawable.bg_bot);
-        bubble.setImageResource(R.drawable.ic_bot_face);
-        bubble.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        int pad = dp(12);
-        bubble.setPadding(pad, pad, pad, pad);
-        bubble.setContentDescription("SkyPal bot. Tap to talk. Hold to close.");
+        bubble.setContentDescription("SkyPal orb. Tap to talk. Hold to close.");
+        bubble.setMode(BotOrbView.MODE_IDLE);
         if (Build.VERSION.SDK_INT >= 21) {
             bubble.setElevation(dp(8));
         }
+        bubble.setOnTouchListener(new BubbleTouch());
 
         // Hide button (right side).
         btnHide = new ImageButton(this);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(SIDE_BTN_DP), dp(SIDE_BTN_DP));
-        hlp.leftMargin = dp(6);
+        hlp.leftMargin = dp(DOCK_GAP_DP);
         btnHide.setLayoutParams(hlp);
         btnHide.setBackgroundResource(R.drawable.bg_glass_circle);
         btnHide.setImageResource(R.drawable.ic_eye_off);
         btnHide.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        btnHide.setPadding(dp(9), dp(9), dp(9), dp(9));
-        btnHide.setContentDescription("Hide the floating mic");
-        btnHide.setAlpha(0.8f);
+        btnHide.setPadding(dp(8), dp(8), dp(8), dp(8));
+        btnHide.setContentDescription("Hide the floating orb");
+        btnHide.setAlpha(0.9f);
         if (Build.VERSION.SDK_INT >= 21) {
-            btnHide.setElevation(dp(6));
+            btnHide.setElevation(dp(4));
         }
         btnHide.setOnClickListener(v -> hideFloating());
 
@@ -273,21 +290,19 @@ public class OverlayService extends Service {
         pill.setBackgroundResource(R.drawable.bg_pill);
         pill.setTextColor(0xFFF4F7FF);
         pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        pill.setPadding(dp(12), dp(6), dp(12), dp(6));
+        pill.setPadding(dp(14), dp(7), dp(14), dp(7));
         pill.setGravity(Gravity.CENTER);
-        pill.setMaxWidth(dp(280));
+        pill.setMaxWidth(dp(300));
+        pill.setElevation(dp(8));
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        plp.topMargin = dp(6);
+        plp.topMargin = dp(8);
         pill.setLayoutParams(plp);
         pill.setVisibility(View.GONE);
 
         container.addView(row);
         container.addView(pill);
 
-        bubble.setOnTouchListener(new BubbleTouch());
-
-        int totalW = dp(SIDE_BTN_DP * 2 + BUBBLE_DP + 12);
         params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -297,17 +312,17 @@ public class OverlayService extends Service {
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        params.x = Math.max(0, (dm.widthPixels - totalW) / 2);
-        params.y = dp(28);
+        params.x = Math.max(0, (dm.widthPixels - dockWidth()) / 2);
+        params.y = dp(20);
         try {
             wm.addView(container, params);
         } catch (Exception e) {
-            Toast.makeText(this, "Could not show the floating mic. Allow display over other apps in Settings.",
+            Toast.makeText(this, "Could not show the floating orb. Allow display over other apps in Settings.",
                     Toast.LENGTH_LONG).show();
             stopSelf();
             return;
         }
-        main.postDelayed(() -> showPill("Tap the bot or say \"Hey SkyPal\". Red = stop. Eye = hide.", 3500), 200);
+        main.postDelayed(() -> showPill("Tap me or say \"Hey SkyPal\".", 3200), 220);
     }
 
     private final class BubbleTouch implements View.OnTouchListener {
@@ -343,9 +358,8 @@ public class OverlayService extends Service {
                     }
                     if (moved && container != null) {
                         DisplayMetrics dm = getResources().getDisplayMetrics();
-                        int totalW = dp(SIDE_BTN_DP * 2 + BUBBLE_DP + 12);
                         params.x = clamp(startX + (int) dx, 0,
-                                Math.max(0, dm.widthPixels - totalW));
+                                Math.max(0, dm.widthPixels - dockWidth()));
                         params.y = clamp(startY + (int) dy, 0,
                                 Math.max(0, dm.heightPixels - dp(BUBBLE_DP + 90)));
                         try {
@@ -382,8 +396,11 @@ public class OverlayService extends Service {
         }
     }
 
-    /** Red stop button: stop listening, stop the upload, stop talking, close the pill. */
+    /** Red stop button: stop listening, stop the running task, stop talking, close the pill. */
     private void stopEverything() {
+        if (brain != null) {
+            brain.cancel();
+        }
         stopListeningQuiet();
         transcribing = false;
         busy = false;
@@ -391,7 +408,7 @@ public class OverlayService extends Service {
         if (bubble != null) {
             bubble.setAlpha(1f);
         }
-        setBubbleListening(false);
+        setBubbleMode(BotOrbView.MODE_IDLE);
         updateControls();
         if (pill != null) {
             pill.setVisibility(View.GONE);
@@ -421,27 +438,25 @@ public class OverlayService extends Service {
         showFabDot();
     }
 
-    private ImageButton fabDot;
+    private BotOrbView fabDot;
 
     private void showFabDot() {
         removeFabDot();
-        fabDot = new ImageButton(this);
-        fabDot.setBackgroundResource(R.drawable.bg_bot);
-        fabDot.setImageResource(R.drawable.ic_bot_face);
-        fabDot.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        fabDot.setPadding(dp(5), dp(5), dp(5), dp(5));
-        fabDot.setAlpha(0.55f);
-        fabDot.setContentDescription("Show the floating mic");
+        fabDot = new BotOrbView(this);
+        fabDot.setMode(BotOrbView.MODE_IDLE);
+        fabDot.setAlpha(0.72f);
+        fabDot.setContentDescription("Show the floating orb");
         fabDot.setOnClickListener(v -> restoreFloating());
         WindowManager.LayoutParams fp = new WindowManager.LayoutParams(
-                dp(30), dp(30),
+                dp(38), dp(38),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT);
         fp.gravity = Gravity.TOP | Gravity.START;
         DisplayMetrics dm = getResources().getDisplayMetrics();
-        fp.x = clamp(savedX + dp(SIDE_BTN_DP + BUBBLE_DP / 2), 0, Math.max(0, dm.widthPixels - dp(30)));
+        fp.x = clamp(savedX + (dockWidth() - dp(38)) / 2, 0,
+                Math.max(0, dm.widthPixels - dp(38)));
         fp.y = savedY;
         try {
             wm.addView(fabDot, fp);
@@ -485,10 +500,11 @@ public class OverlayService extends Service {
     private void updateControls() {
         boolean active = listening || transcribing || busy;
         if (btnStop != null) {
-            btnStop.setAlpha(active ? 1f : 0.45f);
+            btnStop.setAlpha(active ? 1f : 0.78f);
+            btnStop.setContentDescription(active ? "Stop the current task" : "Stop");
         }
         if (btnHide != null) {
-            btnHide.setAlpha(0.8f);
+            btnHide.setAlpha(0.9f);
         }
     }
 
@@ -500,9 +516,9 @@ public class OverlayService extends Service {
         stopSelf();
     }
 
-    private void setBubbleListening(boolean on) {
+    private void setBubbleMode(int mode) {
         if (bubble != null) {
-            bubble.setBackgroundResource(on ? R.drawable.bg_bot_listen : R.drawable.bg_bot);
+            bubble.setMode(mode);
         }
         updateControls();
     }
@@ -562,7 +578,7 @@ public class OverlayService extends Service {
                 restoreFloatingQuiet();
             }
             stopTts();
-            setBubbleListening(true);
+            setBubbleMode(BotOrbView.MODE_LISTEN);
             if (command == null || command.trim().isEmpty()) {
                 showPill("Listening…", 0);
             }
@@ -583,7 +599,7 @@ public class OverlayService extends Service {
             transcribing = false;
             wakeActive = false;
             lastPartial = "";
-            setBubbleListening(false);
+            setBubbleMode(BotOrbView.MODE_IDLE);
             String clean = text == null ? "" : text.trim();
             if (!clean.isEmpty()) {
                 handleUser(clean);
@@ -599,9 +615,9 @@ public class OverlayService extends Service {
             transcribing = false;
             wakeActive = false;
             lastPartial = "";
-            setBubbleListening(false);
             if (!busy) {
-                showPill("Stopped. Tap the bot to talk.", 1800);
+                setBubbleMode(BotOrbView.MODE_IDLE);
+                showPill("Stopped. Tap the orb to talk.", 1800);
             }
             resumeWakeSoon();
         }
@@ -612,8 +628,10 @@ public class OverlayService extends Service {
             transcribing = false;
             wakeActive = false;
             lastPartial = "";
-            setBubbleListening(false);
-            showPill(message == null ? "Offline speech could not start. Tap the mic and try again." : message, 4000);
+            if (!busy) {
+                setBubbleMode(BotOrbView.MODE_IDLE);
+                showPill(message == null ? "Offline speech could not start. Tap the orb and try again." : message, 4000);
+            }
             resumeWakeSoon();
         }
     };
@@ -636,7 +654,7 @@ public class OverlayService extends Service {
         boolean wakeWasActive = wakeActive;
         wakeActive = false;
         listening = true;
-        setBubbleListening(true);
+        setBubbleMode(BotOrbView.MODE_LISTEN);
         if (wakeWasActive || (offlineStt != null && offlineStt.isActive())) {
             showPill("Listening…", 0);
             offlineStt.focusCommand();
@@ -664,12 +682,18 @@ public class OverlayService extends Service {
         }
         busy = true;
         transcribing = false;
-        bubble.setAlpha(0.55f);
+        if (bubble != null) {
+            bubble.setAlpha(0.94f);
+        }
+        setBubbleMode(BotOrbView.MODE_BUSY);
         updateControls();
-        showPill("Thinking…", 0);
+        showPill("Working…", 0);
         brain.send(text, (reply, ms) -> {
             busy = false;
-            bubble.setAlpha(1f);
+            if (bubble != null) {
+                bubble.setAlpha(1f);
+            }
+            setBubbleMode(BotOrbView.MODE_IDLE);
             updateControls();
             beep(ToneGenerator.TONE_PROP_BEEP2);
             speak(reply);

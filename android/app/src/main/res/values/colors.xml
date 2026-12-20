@@ -1,15 +1,14 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#070B18</color>
-    <color name="bg2">#121A36</color>
-    <color name="card">#17FFFFFF</color>
-    <color name="cardStroke">#33FFFFFF</color>
-    <color name="accent">#6C8CFF</color>
-    <color name="accent2">#4FE3F5</color>
-    <color name="text">#F4F7FF</color>
-    <color name="muted">#A3B1D0</color>
-    <color name="userBubble">#4F7BFF</color>
-    <color name="iconBg">#0D1530</color>
-    <color name="inputBg">#12FFFFFF</color>
+    <color name="bg">#05070F</color>
+    <color name="bg2">#0D1328</color>
+    <color name="card">#14FFFFFF</color>
+    <color name="cardStroke">#26FFFFFF</color>
+    <color name="accent">#8B7CFF</color>
+    <color name="accent2">#6EE7F9</color>
+    <color name="text">#F6F8FF</color>
+    <color name="muted">#9AA9C9</color>
+    <color name="userBubble">#6C8CFF</color>
+    <color name="iconBg">#0D1328</color>
+    <color name="inputBg">#10FFFFFF</color>
     <color name="button2">#1AFFFFFF</color>
 </resources>

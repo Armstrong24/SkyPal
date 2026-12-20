@@ -352,14 +352,14 @@ public class SettingsActivity extends Activity {
         super.onResume();
         if (lblFloat != null) {
             lblFloat.setText((Settings.canDrawOverlays(this)
-                    ? "Floating mic permission is ON. Go back to the main screen and tap the big mic. The bubble appears at the top of the screen and stays when you open other apps."
-                    : "Floating mic permission is OFF. Tap the button below, turn on \"Allow display over other apps\" for SkyPal, then tap the big mic on the main screen.")
-                    + " Tap the bubble to talk. Drag it to move it. Use the red stop button to stop. Use the eye button to hide the mic. Hold the bubble to close it.");
+                    ? "Floating orb permission is ON. Go back to the main screen and tap the orb. The glass dock appears at the top of the screen and stays when you open other apps."
+                    : "Floating orb permission is OFF. Tap the button below, turn on \"Allow display over other apps\" for SkyPal, then tap the orb on the main screen.")
+                    + " Tap the orb to talk. Drag it to move it. Tap the red button to stop. Tap the eye to hide. Hold the orb to close it.");
         }
         if (lblAcc != null) {
             lblAcc.setText(ScreenService.isRunning()
-                    ? "Screen control is ON. Try: \"What's on my screen?\", \"Tap Send\", or \"Open calculator and 12 times 8\"."
-                    : "Screen control is OFF. To turn it on: tap Open Accessibility settings below, find \"SkyPal screen control\" (under Installed apps or Downloaded apps), turn it on and tap Allow. If the switch is greyed out on Android 13 or newer: open App info below, tap the three dots, tap Allow restricted settings, then try again. If Android turns it off by itself, set Battery to Unrestricted in App info.");
+                    ? "Screen control is ON. The pearl pointer shows every tap, type, swipe and scroll. Try: \"What's on my screen?\", \"Tap Send\", or \"Open calculator and 12 times 8\"."
+                    : "Screen control is OFF. To turn it on: tap Open Accessibility settings below, find \"SkyPal screen control\" (under Installed apps or Downloaded apps), turn it on and tap Allow. When it is on, the pearl pointer shows every action. If the switch is greyed out on Android 13 or newer: open App info below, tap the three dots, tap Allow restricted settings, then try again. If Android turns it off by itself, set Battery to Unrestricted in App info.");
         }
     }
 

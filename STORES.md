@@ -6,10 +6,10 @@ SkyPal is free for users. These stores cost no money to join. Do not pay for Goo
 
 | Store | Cost | File | Notes |
 | --- | --- | --- | --- |
-| Samsung Galaxy Store | Free | `SkyPal-v2.8.apk` | Needs a Samsung account. Good for Galaxy phones. |
-| Huawei AppGallery | Free | `SkyPal-v2.8.apk` | Needs a Huawei developer account. Good for Huawei phones. |
+| Samsung Galaxy Store | Free | `SkyPal-v2.9.apk` | Needs a Samsung account. Good for Galaxy phones. |
+| Huawei AppGallery | Free | `SkyPal-v2.9.apk` | Needs a Huawei developer account. Good for Huawei phones. |
 | F-Droid | Free | Source code | Open source apps only. SkyPal has no license file yet. Add an open-source license (for example MIT) before you submit. |
-| Own site (this repo) | Free | `SkyPal-v2.8.apk` | Live now. Use it in every store listing as the web link. |
+| Own site (this repo) | Free | `SkyPal-v2.9.apk` | Live now. Use it in every store listing as the web link. |
 
 Stores that cost money or are not a good fit now:
 
@@ -22,8 +22,8 @@ Stores that cost money or are not a good fit now:
 - Host the privacy policy page on your site. List: microphone and speech data, cloud AI keys, screen control (accessibility), and that data goes only to the provider the user sets.
 - Say why SkyPal needs each permission in the store form:
   - Microphone: voice commands.
-  - Display over other apps: floating bot face.
-  - Accessibility service: read the screen and tap items only when the user gives a command.
+  - Display over other apps: floating glass orb and step pill.
+  - Accessibility service: read the screen, tap and type only when the user gives a command, and show a pearl pointer for each step.
   - Notifications: keep the bot service running.
 - Declare that SkyPal uses AI and sends text to a third-party AI provider when the user adds a key.
 - Use the same signing key for every store update.
@@ -33,11 +33,11 @@ Stores that cost money or are not a good fit now:
 **App name:** SkyPal
 
 **Short description (up to 80 characters):**
-Voice copilot for Android. Talk to the bot face to open apps, set alarms and more.
+Voice copilot for Android. Tap the glass orb, talk, and watch each step.
 
 **Full description:**
 
-SkyPal is a free voice copilot for Android. A small bot face floats on your screen. Tap it and talk.
+SkyPal is a free voice copilot for Android. A small glass orb floats on your screen in a clean glass dock. Tap it and talk. A soft pearl pointer shows every tap, type, scroll and swipe, so you always know what SkyPal is doing.
 
 SkyPal can:
 - Open apps and web pages
@@ -47,7 +47,9 @@ SkyPal can:
 - Turn on the flashlight and change volume
 - Do math, time and date on the phone
 - Answer questions and run multi-step tasks with your own free AI key
-- Read the screen and tap items with the screen control service
+- Read the screen, tap and type with the screen control service
+- Show a pearl pointer with a short step label for each screen action
+- Cancel a running task at once with the red Stop button
 - Use voice with the offline model or a free Groq Whisper key for many English accents
 - Say "Hey SkyPal" to start talking
 
