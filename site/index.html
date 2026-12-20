@@ -53,9 +53,9 @@
     </div>
     <h1>SkyPal</h1>
     <p class="sub">Your voice copilot for Android — just say it, and watch each step</p>
-    <a class="btn" href="#" id="dlBtn">Download APK v2.10</a>
-    <p class="meta" id="dlStatus">The download joins 2 parts into one APK in your browser. File size: 45,782,345 bytes. If it does not start, try Chrome on your phone.</p>
-    <p class="meta">SHA-256 of SkyPal-v2.10.apk: <span style="word-break:break-all">500117cd7b5f2cabb1006419526c36b4361d05b31b569fdabde12b25d2c58a69</span></p>
+    <a class="btn" href="#" id="dlBtn">Download APK v2.11</a>
+    <p class="meta" id="dlStatus">The download joins 2 parts into one APK in your browser. File size: 45,787,601 bytes. If it does not start, try Chrome on your phone.</p>
+    <p class="meta">SHA-256 of SkyPal-v2.11.apk: <span style="word-break:break-all">fd63511fada872d3ad37e490d76bfa600c13bd721cb1605d1ca65e8c5551613b</span></p>
     <div class="chips">
       <span class="chip">Hey SkyPal wake word</span>
       <span class="chip">Groq Whisper or offline voice</span>
@@ -74,6 +74,9 @@
       <span class="chip">Fresh glass UI</span>
       <span class="chip">Stop cancels the task</span>
       <span class="chip">Faster app search</span>
+      <span class="chip">Hidden encrypted keys</span>
+      <span class="chip">Stack provider keys</span>
+      <span class="chip">Saved model lists</span>
     </div>
     <ol>
       <li>Tap <strong>Download APK</strong> on your phone. Install it over the old version; your settings stay.</li>
@@ -83,12 +86,13 @@
       <li>Tap the orb to talk. Its face shows calm, listening rings or a working arc. Drag it to move it. The <strong>red button</strong> cancels the current task at once and drops queued taps; the <strong>eye button</strong> hides the orb to a small orb dot so it is not in your way. Tap the dot to bring it back. Hold the orb to close it fully. The pill under the orb shows each step SkyPal takes.</li>
       <li><strong>Say "Hey SkyPal" to start talking.</strong> For the best speech, add a free Groq key in Settings (the speech field, or use a Groq key as your AI key). SkyPal then uses Groq Whisper, which understands many English accents, including Indian, British and American. With no Groq key, the built-in offline English model runs (the same model as v2.5). SkyPal waits until you finish your command: after your last word it listens for about 1.1 seconds of silence, so a short pause in the middle does not cut you off. Tap the mic or the red button to finish at once. Cloud speech and offline speech run together: if the cloud words are late, the phone words are used after about 4.5 seconds (6 seconds when the phone words are empty or missed a number). A short tone plays when the bot hears you, and another plays when the task ends.</li>
       <li>Ask in normal English. SkyPal can open Google Maps directions, search inside apps (try "In Amazon tap on Search and Type Iphone 16" or "Open Flipkart and search shoes"), search YouTube and tap a video, swipe reels, and fill forms. App search works by voice or typing, for any app with a Search box. For safety it never taps Buy, Order, Pay, Send or Submit buttons on its own; you tap the last button. To save battery, turn the wake word off in Settings.</li>
-      <li>For AI chat, open Settings and paste a free Groq, Gemini, OpenRouter or FreeAI key. A Groq key also gives you Groq Whisper speech. Tap <strong>Load models from my key</strong> to pick a chat model. Every model in the list is called with the fields it supports. For FreeAI use base URL <strong>https://www.freeai.com/api/v1</strong>; models like <strong>subq-savant-1.4</strong> and <strong>auto/coding:free</strong> work. No free key is unlimited, but each provider gives a free limit.</li>
+      <li>For AI chat, open Settings and paste a free Groq, Gemini, OpenRouter or FreeAI key. Tap <strong>Save</strong>. The key is encrypted with the Android Keystore and hidden: the key box stays empty and shows only a masked label like <strong>••••abcd</strong>. To keep the saved key, leave the box empty. To change it, type a new key. Each provider keeps its own key, model and saved model list, so you can add keys for Groq, Gemini, OpenRouter, FreeAI and any OpenAI-compatible site, then switch between them in the provider list. Tap <strong>Load models from my key</strong> to pick a chat model; the list is saved for that provider. Every model in the list is called with the fields it supports. For FreeAI use base URL <strong>https://www.freeai.com/api/v1</strong>; models like <strong>subq-savant-1.4</strong> and <strong>auto/coding:free</strong> work. No free key is unlimited, but each provider gives a free limit.</li>
       <li>For on-screen actions like searching any app (Amazon, Flipkart, YouTube), messaging on WhatsApp, or "Open calculator and 12 times 8", open Settings and turn on the accessibility service. A soft <strong>pearl pointer</strong> then shows each tap, type, scroll and swipe with a short label such as "Tap Search" or "Typing iPhone 16". It takes no touch input. If the switch is greyed out, open App info, tap the three dots, and allow restricted settings.</li>
       <li>If Play Protect says the app is blocked, tap <strong>More details</strong>, then <strong>Install anyway</strong>.</li>
       <li>If there is no install option, turn off <strong>Scan apps with Play Protect</strong> in the Play Store for a minute, install, then turn it on again.</li>
     </ol>
     <p class="note">SkyPal is free. We are working to list it on free stores: Samsung Galaxy Store, Huawei AppGallery and F-Droid. For now, download it here. Free stores give no ads and no fee to you.</p>
+    <p class="note">New in v2.11: saved API keys are encrypted and hidden. Each provider keeps its own key, model and saved model list, so adding OpenRouter or any OpenAI-compatible site no longer wipes the earlier key or models. Tap Save to store a key; the key box stays empty and shows only a masked label like ••••abcd. Leave it empty to keep the saved key, or type a new key to replace it. Stack keys for Groq, Gemini, OpenRouter, FreeAI and more, switch between them, and pick from the saved model list or refresh it from the provider. The Groq speech key is also encrypted and hidden. Old plain text keys are moved into the encrypted store on first start. Install over v2.10; your settings stay.</p>
     <p class="note">New in v2.10: fixed app search in YouTube and other apps. SkyPal no longer taps the microphone (the "Search with your voice" button) when you ask it to search. It now finds the real search box by its label, layout and id, skips all mic and voice buttons, taps the box, types your words and starts the search. It also recovers if a voice screen is open. App search runs on the phone, so the AI model is not the cause; subq-savant-1.4 is slower for chat, so use auto/coding:free for quick replies. Install over v2.9; your settings stay.</p>
     <p class="note">New in v2.9: a fresh glass UI and a new animated glass orb bot. A pearl tap pointer now floats over other apps, so you can see every tap, type, scroll and swipe: it glides to the target, ripples on a tap, follows a swipe with a glowing trail, and shows a short step label. The floating orb pill shows the same step. The red Stop button now cancels the running task, drops queued taps and hides the pointer. App search and typing now wait for the right app window first, then start as soon as the text box or Search button is ready. Calculator keys run faster, and screen work no longer blocks the main thread. The main screen and Settings have a cleaner glass look with quick example chips. The pointer takes the idea of a visible cursor from Freedive on Android (seen in Levi's X post); the pointer is SkyPal's own code, with no Freedive code copied. Glass orb states, live step feedback and the cancel gate take ideas from Skydive for iOS (Apache-2.0, no code copied). Install over v2.8; your settings stay.</p>
     <p class="note">New in v2.8: FreeAI is now a built-in provider. Add your FreeAI token and use subq-savant-1.4, auto/coding:free or any model from the list. The app fixes common FreeAI link mistakes (it adds /api/v1 when missing) and model name spacing ("SubQ Savant 1.4" becomes subq-savant-1.4). It also retries without any field a model does not accept, so each chat model in the list works. App search commands now run on the phone with no key, by voice or typing, for any app with a Search box. Try "In Amazon tap on Search and Type Iphone 16", "Open Flipkart and search shoes", or "search shoes on Myntra". The bot opens the app, taps Search, types your words and starts the search. It still never taps Buy, Order or Pay. Screen control must be on.</p>
@@ -103,7 +107,7 @@
   </main>
   <script>
   (function () {
-    var parts = ["SkyPal-v2.10.apk.part1", "SkyPal-v2.10.apk.part2"];
+    var parts = ["SkyPal-v2.11.apk.part1", "SkyPal-v2.11.apk.part2"];
     var busy = false;
     var btn = document.getElementById("dlBtn");
     var status = document.getElementById("dlStatus");
@@ -125,7 +129,7 @@
         var url = URL.createObjectURL(blob);
         var a = document.createElement("a");
         a.href = url;
-        a.download = "SkyPal-v2.10.apk";
+        a.download = "SkyPal-v2.11.apk";
         document.body.appendChild(a);
         a.click();
         a.remove();

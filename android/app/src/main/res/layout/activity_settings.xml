@@ -63,7 +63,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Pick a free provider and paste its key. The key stays on this phone. Phone actions work with no key. Free services have limits: if one says the limit was reached, wait a minute or switch provider."
+            android:text="Pick a provider and paste its key. Each provider keeps its own key and model on this phone. Keys are encrypted and hidden: after you save a key, it is never shown again. You can add keys for Groq, Gemini, OpenRouter, FreeAI and more OpenAI-compatible sites, then switch between them. Phone actions work with no key. Free services have limits: if one says the limit was reached, wait a minute or switch provider."
             android:textColor="@color/muted"
             android:textSize="13sp" />
 
@@ -130,11 +130,24 @@
             android:textColor="@color/text"
             android:textSize="14sp" />
 
+        <Button
+            android:id="@+id/btnPickSaved"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_button2"
+            android:stateListAnimator="@null"
+            android:text="Pick from saved models"
+            android:textAllCaps="false"
+            android:textColor="@color/text"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="Enter the base URL and key first, then tap Load models. Pick a model from the list. Models from your key that can chat are shown."
+            android:text="Enter the base URL and key first, then tap Load models. Pick a model from the list. Models from your key that can chat are shown and saved for this provider, so you can pick them again later."
             android:textColor="@color/muted"
             android:textSize="12sp" />
 
@@ -158,6 +171,23 @@
             android:textColor="@color/text"
             android:textColorHint="@color/muted"
             android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/lblKeyState"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="No key saved for this provider yet. Paste a key and tap Save."
+            android:textColor="@color/muted"
+            android:textSize="12sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="The key is encrypted and hidden. Tap Save to keep it for this provider. To change it, type a new key. To keep it, leave the box empty. Pick another provider to add its key too; saved keys and models stay."
+            android:textColor="@color/muted"
+            android:textSize="12sp" />
 
         <Button
             android:id="@+id/btnGetKey"
@@ -190,7 +220,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="SkyPal uses Groq Whisper for speech when you add a free Groq key here or use a Groq key as your AI key below. Whisper understands many English accents, including Indian, British and American. Without a Groq key, SkyPal uses the built-in offline English model. Say &quot;Hey SkyPal&quot; to start talking."
+            android:text="SkyPal uses Groq Whisper for speech when you add a free Groq key here or use a Groq key as your AI key. Whisper understands many English accents, including Indian, British and American. Without a Groq key, SkyPal uses the built-in offline English model. Say &quot;Hey SkyPal&quot; to start talking. This speech key is encrypted and hidden too."
             android:textColor="@color/muted"
             android:textSize="13sp" />
 
@@ -214,6 +244,15 @@
             android:textColor="@color/text"
             android:textColorHint="@color/muted"
             android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/lblSttState"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="No speech key saved. This is optional; the offline voice model is used without it."
+            android:textColor="@color/muted"
+            android:textSize="12sp" />
 
         <TextView
             android:layout_width="wrap_content"

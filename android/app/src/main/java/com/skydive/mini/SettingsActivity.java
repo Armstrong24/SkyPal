@@ -39,6 +39,23 @@ public class SettingsActivity extends Activity {
             "https://console.groq.com/keys"
     };
 
+    /** One row in the provider spinner. */
+    private static class ProviderEntry {
+        String label;
+        final String base;
+        final String model;
+        final String keyUrl;
+        final boolean addNew;
+
+        ProviderEntry(String label, String base, String model, String keyUrl, boolean addNew) {
+            this.label = label;
+            this.base = base;
+            this.model = model;
+            this.keyUrl = keyUrl;
+            this.addNew = addNew;
+        }
+    }
+
     private Prefs prefs;
     private Spinner spinnerProvider;
     private Spinner spinnerVoice;
@@ -46,6 +63,9 @@ public class SettingsActivity extends Activity {
     private EditText etModel;
     private EditText etKey;
     private EditText etSttKey;
+    private TextView lblKeyState;
+    private TextView lblSttState;
+    private Button btnPickSaved;
     private Switch swTts;
     private Switch swWake;
     private SeekBar seekRate;
@@ -53,7 +73,12 @@ public class SettingsActivity extends Activity {
     private TextView lblAcc;
     private TextView lblFloat;
     private boolean loading = true;
-    private int lastPresetPos = -1;
+    private int lastIndex = -1;
+
+    private final List<ProviderEntry> entries = new ArrayList<>();
+    private ProviderEntry currentEntry;
+    private String currentBase = "";
+    private ArrayList<String> currentModels = new ArrayList<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -68,6 +93,9 @@ public class SettingsActivity extends Activity {
         etModel = findViewById(R.id.etModel);
         etKey = findViewById(R.id.etKey);
         etSttKey = findViewById(R.id.etSttKey);
+        lblKeyState = findViewById(R.id.lblKeyState);
+        lblSttState = findViewById(R.id.lblSttState);
+        btnPickSaved = findViewById(R.id.btnPickSaved);
         swTts = findViewById(R.id.swTts);
         swWake = findViewById(R.id.swWake);
         seekRate = findViewById(R.id.seekRate);
@@ -77,33 +105,42 @@ public class SettingsActivity extends Activity {
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
 
-        String[] names = new String[Prefs.PRESETS.length];
-        for (int i = 0; i < Prefs.PRESETS.length; i++) {
-            names[i] = Prefs.PRESETS[i][0];
+        loading = true;
+        String activeBase = prefs.baseUrl();
+        buildEntries(activeBase);
+        String[] names = new String[entries.size()];
+        for (int i = 0; i < entries.size(); i++) {
+            names[i] = entries.get(i).label;
         }
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, names);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerProvider.setAdapter(adapter);
 
+        int initialIndex = findEntryIndex(activeBase);
+        if (initialIndex < 0) {
+            initialIndex = 0;
+        }
+        lastIndex = initialIndex;
+
         spinnerProvider.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (loading || position == lastPresetPos) {
-                    lastPresetPos = position;
+                if (loading || position == lastIndex || position < 0 || position >= entries.size()) {
                     return;
                 }
-                lastPresetPos = position;
-                String[] p = Prefs.PRESETS[position];
-                if (!p[1].isEmpty()) {
-                    etBaseUrl.setText(p[1]);
-                    etModel.setText(p[2]);
-                }
+                lastIndex = position;
+                // Keep what the user typed for the old provider before showing the new one.
+                persistCurrent(false);
+                loadEntry(position);
             }
 
             @Override
             public void onNothingSelected(AdapterView<?> parent) {
             }
         });
+
+        spinnerProvider.setSelection(initialIndex, false);
+        loadEntry(initialIndex);
 
         // Voice input language spinner.
         String[] voiceNames = new String[Prefs.VOICE_LANGS.length];
@@ -123,26 +160,16 @@ public class SettingsActivity extends Activity {
         }
         spinnerVoice.setSelection(voiceIndex, false);
 
-        // Load current values.
-        String base = prefs.baseUrl();
-        String model = prefs.model();
-        int presetIndex = 0;
-        String baseNorm = trimSlash(base);
-        for (int i = 0; i < Prefs.PRESETS.length; i++) {
-            if (!Prefs.PRESETS[i][1].isEmpty() && trimSlash(Prefs.PRESETS[i][1]).equalsIgnoreCase(baseNorm)) {
-                presetIndex = i;
-                break;
-            }
+        etSttKey.setText("");
+        String savedStt = prefs.sttApiKey();
+        if (!savedStt.isEmpty()) {
+            etSttKey.setHint("Saved speech key (hidden). Type a new key to replace it.");
+            lblSttState.setText("Speech key saved (hidden): " + KeyVault.masked(savedStt)
+                    + ". Leave the box empty to keep it.");
+        } else {
+            etSttKey.setHint("Paste a free Groq key for speech (gsk_...)");
+            lblSttState.setText("No speech key saved. This is optional; the offline voice model is used without it.");
         }
-        if (presetIndex == 0 && !trimSlash(Prefs.PRESETS[0][1]).equalsIgnoreCase(baseNorm)) {
-            presetIndex = Prefs.PRESETS.length - 1;
-        }
-        lastPresetPos = presetIndex;
-        spinnerProvider.setSelection(presetIndex, false);
-        etBaseUrl.setText(base);
-        etModel.setText(model);
-        etKey.setText(prefs.apiKey());
-        etSttKey.setText(prefs.sttApiKey());
         swTts.setChecked(prefs.ttsEnabled());
         swWake.setChecked(prefs.wakeWordEnabled());
         seekRate.setProgress(Math.max(0, Math.min(100, Math.round((prefs.ttsRate() - 0.5f) * 100))));
@@ -166,13 +193,13 @@ public class SettingsActivity extends Activity {
 
         Button btnGetKey = findViewById(R.id.btnGetKey);
         btnGetKey.setOnClickListener(v -> {
-            int pos = spinnerProvider.getSelectedItemPosition();
-            if (pos < 0 || pos >= KEY_URLS.length) {
-                pos = 0;
+            String url = currentEntry == null ? "" : currentEntry.keyUrl;
+            if (url == null || url.isEmpty()) {
+                Toast.makeText(this, "Open your provider's website and copy the API key.", Toast.LENGTH_LONG).show();
+                return;
             }
             try {
-                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(KEY_URLS[pos]));
-                startActivity(i);
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
             } catch (Exception e) {
                 Toast.makeText(this, "Could not open the browser.", Toast.LENGTH_SHORT).show();
             }
@@ -180,6 +207,12 @@ public class SettingsActivity extends Activity {
 
         Button btnModels = findViewById(R.id.btnModels);
         btnModels.setOnClickListener(v -> loadModels(btnModels));
+
+        btnPickSaved.setOnClickListener(v -> {
+            if (!currentModels.isEmpty()) {
+                showModelPicker(currentModels);
+            }
+        });
 
         Button btnTest = findViewById(R.id.btnTest);
         btnTest.setOnClickListener(v -> testConnection(btnTest));
@@ -218,9 +251,168 @@ public class SettingsActivity extends Activity {
         });
     }
 
+    private static String norm(String base) {
+        return LlmClient.cleanBase(base).toLowerCase(Locale.ROOT);
+    }
+
+    private boolean isPresetBase(String base) {
+        String n = norm(base);
+        for (String[] p : Prefs.PRESETS) {
+            if (!p[1].isEmpty() && norm(p[1]).equals(n)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String labelForProfile(Prefs.Profile prof) {
+        if (!isPresetBase(prof.base) && prof.label != null && !prof.label.isEmpty()) {
+            return prof.label;
+        }
+        return Prefs.labelForBase(prof.base);
+    }
+
+    /** Builds the provider spinner: built-in presets, saved custom sites and an "add another" row. */
+    private void buildEntries(String activeBase) {
+        entries.clear();
+        for (int i = 0; i < Prefs.PRESETS.length - 1; i++) {
+            String[] p = Prefs.PRESETS[i];
+            entries.add(new ProviderEntry(p[0], p[1], p[2], KEY_URLS[Math.min(i, KEY_URLS.length - 1)], false));
+        }
+        boolean activeAdded = false;
+        String activeNorm = norm(activeBase);
+        for (Prefs.Profile prof : prefs.profiles()) {
+            if (prof.base.isEmpty() || isPresetBase(prof.base)) {
+                if (!prof.base.isEmpty() && norm(prof.base).equals(activeNorm)) {
+                    activeAdded = true;
+                }
+                continue;
+            }
+            entries.add(new ProviderEntry(labelForProfile(prof), prof.base, prof.model, "", false));
+            if (norm(prof.base).equals(activeNorm)) {
+                activeAdded = true;
+            }
+        }
+        if (!activeBase.isEmpty() && !activeAdded) {
+            // Keep an active link that was set in an older version or by hand.
+            entries.add(new ProviderEntry(Prefs.labelForBase(activeBase), activeBase, "", "", false));
+        }
+        entries.add(new ProviderEntry("Add another (OpenAI-compatible)", "", "", "", true));
+
+        for (ProviderEntry e : entries) {
+            if (e.addNew || e.base.isEmpty()) {
+                continue;
+            }
+            Prefs.Profile prof = prefs.findProfile(e.base);
+            if (prof != null && prof.hasKey()) {
+                e.label = e.label + "  •  key saved";
+            }
+        }
+    }
+
+    private int findEntryIndex(String base) {
+        String n = norm(base);
+        if (n.isEmpty()) {
+            return -1;
+        }
+        for (int i = 0; i < entries.size(); i++) {
+            ProviderEntry e = entries.get(i);
+            if (!e.addNew && !e.base.isEmpty() && norm(e.base).equals(n)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void loadEntry(int position) {
+        if (position < 0 || position >= entries.size()) {
+            return;
+        }
+        ProviderEntry e = entries.get(position);
+        currentEntry = e;
+        etKey.setText("");
+        if (e.addNew) {
+            currentBase = "";
+            currentModels = new ArrayList<>();
+            etBaseUrl.setText("");
+            etModel.setText("");
+            showKeyState("", false);
+        } else {
+            Prefs.Profile p = prefs.findProfile(e.base);
+            String base = p != null ? p.base : e.base;
+            String model = (p != null && p.model != null && !p.model.isEmpty()) ? p.model : e.model;
+            currentBase = base;
+            currentModels = p != null ? new ArrayList<>(p.models) : new ArrayList<>();
+            etBaseUrl.setText(base);
+            etModel.setText(model);
+            String key = p != null && p.hasKey() ? p.key() : "";
+            showKeyState(key, !key.isEmpty());
+        }
+        updateSavedModelsButton();
+    }
+
+    private void showKeyState(String key, boolean saved) {
+        if (saved && key != null && !key.isEmpty()) {
+            lblKeyState.setText("Key saved for " + Prefs.labelForBase(etBaseUrl.getText().toString())
+                    + " (hidden): " + KeyVault.masked(key) + ". Leave the box empty to keep it.");
+            etKey.setHint("Saved key (hidden). Type a new key to replace it.");
+        } else {
+            lblKeyState.setText("No key saved for this provider yet. Paste a key and tap Save.");
+            etKey.setHint("Paste your free key here");
+        }
+    }
+
+    private void updateSavedModelsButton() {
+        if (btnPickSaved == null) {
+            return;
+        }
+        if (currentModels == null || currentModels.isEmpty()) {
+            btnPickSaved.setVisibility(View.GONE);
+        } else {
+            btnPickSaved.setVisibility(View.VISIBLE);
+            btnPickSaved.setText("Pick from saved models (" + currentModels.size() + ")");
+        }
+    }
+
+    /**
+     * Saves the provider shown on screen. An empty key box keeps the saved key.
+     * activate=false keeps the old active provider (when the spinner changes).
+     */
+    private boolean persistCurrent(boolean activate) {
+        String base = LlmClient.cleanBase(etBaseUrl.getText().toString());
+        if (base.isEmpty()) {
+            return false;
+        }
+        String model = LlmClient.cleanModel(etModel.getText().toString());
+        String key = LlmClient.cleanKey(etKey.getText().toString());
+        Prefs.Profile existing = prefs.findProfile(base);
+        if (!activate && existing == null && key.isEmpty() && model.isEmpty() && currentModels.isEmpty()) {
+            return false;
+        }
+        Prefs.Profile saved = prefs.saveProfile(base, model, key, currentModels, activate);
+        currentBase = saved.base;
+        if (!key.isEmpty()) {
+            etKey.setText("");
+            showKeyState(key, true);
+        } else if (saved.hasKey()) {
+            showKeyState(saved.key(), true);
+        }
+        return true;
+    }
+
+    /** Uses the key typed in the box, or the saved hidden key for this provider. */
+    private String resolveKey(String base) {
+        String key = LlmClient.cleanKey(etKey.getText().toString());
+        if (!key.isEmpty()) {
+            return key;
+        }
+        Prefs.Profile p = prefs.findProfile(base);
+        return p != null && p.hasKey() ? p.key() : "";
+    }
+
     private void loadModels(Button btn) {
         String base = LlmClient.cleanBase(etBaseUrl.getText().toString());
-        String key = LlmClient.cleanKey(etKey.getText().toString());
+        String key = resolveKey(base);
         if (base.isEmpty() || key.isEmpty()) {
             Toast.makeText(this, "Enter the base URL and the API key first.", Toast.LENGTH_LONG).show();
             return;
@@ -244,12 +436,22 @@ public class SettingsActivity extends Activity {
                 btn.setEnabled(true);
                 btn.setText("Load models from my key");
                 if (fm == null) {
-                    new AlertDialog.Builder(this)
-                            .setTitle("Could not load models")
-                            .setMessage("Failed: " + fe + "\n\nCheck the base URL and the API key. Some providers do not share a model list. You can still type the model name by hand in the Model box.")
-                            .setPositiveButton("OK", null)
-                            .show();
+                    Prefs.Profile p = prefs.findProfile(base);
+                    List<String> cached = p != null && !p.models.isEmpty() ? p.models : currentModels;
+                    if (cached != null && !cached.isEmpty()) {
+                        Toast.makeText(this, "Could not refresh the list. Showing saved models.", Toast.LENGTH_LONG).show();
+                        showModelPicker(cached);
+                    } else {
+                        new AlertDialog.Builder(this)
+                                .setTitle("Could not load models")
+                                .setMessage("Failed: " + fe + "\n\nCheck the base URL and the API key. Some providers do not share a model list. You can still type the model name by hand in the Model box.")
+                                .setPositiveButton("OK", null)
+                                .show();
+                    }
                 } else {
+                    currentModels = new ArrayList<>(fm);
+                    prefs.updateModels(base, fm);
+                    updateSavedModelsButton();
                     showModelPicker(fm);
                 }
             });
@@ -312,7 +514,7 @@ public class SettingsActivity extends Activity {
     private void testConnection(Button btnTest) {
         String base = LlmClient.cleanBase(etBaseUrl.getText().toString());
         String model = LlmClient.cleanModel(etModel.getText().toString());
-        String key = LlmClient.cleanKey(etKey.getText().toString());
+        String key = resolveKey(base);
         if (base.isEmpty() || model.isEmpty() || key.isEmpty()) {
             Toast.makeText(this, "Enter the base URL, model and API key first.", Toast.LENGTH_LONG).show();
             return;
@@ -363,14 +565,6 @@ public class SettingsActivity extends Activity {
         }
     }
 
-    private static String trimSlash(String s) {
-        s = s == null ? "" : s.trim();
-        while (s.endsWith("/")) {
-            s = s.substring(0, s.length() - 1);
-        }
-        return s;
-    }
-
     private void updateRateLabel() {
         float rate = 0.5f + seekRate.getProgress() / 100f;
         lblRate.setText(String.format(Locale.US, "Speech rate: %.1f×", rate));
@@ -389,11 +583,15 @@ public class SettingsActivity extends Activity {
             Toast.makeText(this, "Add a base URL and a model for your key.", Toast.LENGTH_LONG).show();
             return;
         }
+        if (!base.isEmpty() && !persistCurrent(true)) {
+            Toast.makeText(this, "Enter a base URL first.", Toast.LENGTH_LONG).show();
+            return;
+        }
 
         float rate = 0.5f + seekRate.getProgress() / 100f;
         int vPos = spinnerVoice.getSelectedItemPosition();
         String voiceLang = (vPos >= 0 && vPos < Prefs.VOICE_LANGS.length) ? Prefs.VOICE_LANGS[vPos][1] : "en-US";
-        prefs.save(base, model, key, swTts.isChecked(), rate, voiceLang);
+        prefs.saveOutput(swTts.isChecked(), rate, voiceLang);
         prefs.saveWakeWord(swWake.isChecked());
         prefs.saveSttKey(etSttKey.getText().toString());
         Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
