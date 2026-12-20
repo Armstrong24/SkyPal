@@ -10,6 +10,7 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.AlarmClock;
 import android.provider.Settings;
 import android.view.KeyEvent;
@@ -35,6 +36,7 @@ public class ActionExecutor {
     private final Context act;
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile int activeRun = 0;
+    private volatile String lastOpenedPackage = "";
 
     public ActionExecutor(Context act) {
         this.act = act;
@@ -51,6 +53,11 @@ public class ActionExecutor {
 
     public boolean isCancelled() {
         return activeRun == CANCELLED;
+    }
+
+    /** Package name of the app opened by the last openApp call. */
+    public String lastOpenedPackage() {
+        return lastOpenedPackage;
     }
 
     // ---------- Tool schema for the AI ----------
@@ -443,6 +450,7 @@ public class ActionExecutor {
         } catch (Exception e) {
             return "Could not open " + best.loadLabel(pm) + ".";
         }
+        lastOpenedPackage = best.activityInfo.packageName;
         String openedLabel = best.loadLabel(pm).toString();
         TapPointer.announce("Opening " + openedLabel);
         return "Opened " + openedLabel + ".";
@@ -625,7 +633,10 @@ public class ActionExecutor {
         if (!opened.startsWith("Opened")) {
             return "Could not open WhatsApp.";
         }
-        // Wait only until a text box is ready, up to 2.4 seconds.
+        // Wait for the WhatsApp window first, then for its text box.
+        if (!ScreenService.waitForApp(lastOpenedPackage, 2200)) {
+            return "I opened WhatsApp, but I cannot see its screen yet. Wait a moment and try again.";
+        }
         ScreenService.waitForEditable(2400);
         if (isCancelled()) {
             return "Stopped.";
@@ -736,8 +747,38 @@ public class ActionExecutor {
         }
         String shown = appName.substring(0, 1).toUpperCase(Locale.ROOT) + appName.substring(1);
 
-        // Start the moment a text box is ready. No fixed 2.6 second wait.
-        boolean boxReady = ScreenService.waitForEditable(2600);
+        // Wait for the right app window first. This stops SkyPal from typing into the old screen.
+        boolean appShown = ScreenService.waitForApp(lastOpenedPackage, 2600);
+        if (isCancelled()) {
+            return "Stopped.";
+        }
+        if (!appShown) {
+            return "I opened " + shown + ", but I cannot see its screen yet. Wait a moment and try again.";
+        }
+        boolean boxReady = ScreenService.waitForEditable(750);
+        if (!boxReady) {
+            long end = SystemClock.uptimeMillis() + 2200;
+            while (SystemClock.uptimeMillis() < end) {
+                if (isCancelled()) {
+                    return "Stopped.";
+                }
+                if (ScreenService.hasEditable()) {
+                    boxReady = true;
+                    break;
+                }
+                if (ScreenService.tapAny(ctl, "Search", "Search " + shown, "Search " + shown + ".in",
+                        "Search for products", "Search or type URL")) {
+                    boxReady = ScreenService.waitForEditable(1400);
+                    break;
+                }
+                try {
+                    Thread.sleep(120);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return "Stopped.";
+                }
+            }
+        }
         if (isCancelled()) {
             return "Stopped.";
         }
@@ -798,7 +839,13 @@ public class ActionExecutor {
         if (!opened.startsWith("Opened")) {
             return opened;
         }
-        // The clear key appears when the calculator is ready. Retry fast instead of a fixed 1.9 s sleep.
+        // Wait for the calculator window first, then press Clear as soon as it appears.
+        if (!ScreenService.waitForApp(lastOpenedPackage, 2500)) {
+            return "I opened the calculator, but I cannot see its screen yet. Wait a moment and try again.";
+        }
+        if (isCancelled()) {
+            return "Stopped.";
+        }
         tapRetry(new String[]{"clear", "ac", "c"}, 16);
         if (isCancelled()) {
             return "Stopped.";

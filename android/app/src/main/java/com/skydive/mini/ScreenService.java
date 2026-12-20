@@ -566,6 +566,54 @@ public class ScreenService extends AccessibilityService {
         }
     }
 
+    /** True when the given app is the window on screen. */
+    public static boolean isAppOnScreen(String packageName) {
+        ScreenService s = instance;
+        if (s == null || packageName == null || packageName.isEmpty()) {
+            return false;
+        }
+        return isAppOnScreen(s, packageName);
+    }
+
+    private static boolean isAppOnScreen(ScreenService s, String packageName) {
+        try {
+            AccessibilityNodeInfo root = s.getRootInActiveWindow();
+            return root != null && packageName.equals(root.getPackageName());
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /**
+     * Waits for a newly opened app to come to the front. This stops SkyPal from acting on
+     * the old screen while the new app is still loading. Returns as soon as the app is ready.
+     */
+    public static boolean waitForApp(String packageName, long timeoutMs) {
+        final ScreenService s = instance;
+        if (s == null || s.mainHandler == null || packageName == null || packageName.isEmpty()) {
+            return false;
+        }
+        if (onMain()) {
+            return isAppOnScreen(s, packageName);
+        }
+        long end = SystemClock.uptimeMillis() + Math.max(0L, timeoutMs);
+        while (true) {
+            String v = runOnMainString(s, () -> isAppOnScreen(s, packageName) ? "1" : "0", 700L, "0");
+            if ("1".equals(v)) {
+                return true;
+            }
+            if (SystemClock.uptimeMillis() >= end) {
+                return false;
+            }
+            try {
+                Thread.sleep(70L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+    }
+
     /** True when the current screen has a visible text box. */
     public static boolean hasEditable() {
         ScreenService s = instance;
