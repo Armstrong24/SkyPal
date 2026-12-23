@@ -43,6 +43,15 @@ public final class ProcessedAudioRecorder {
 
         void onLevel(double rms, AudioLevel.Level level);
 
+        /** Smoothed, debounced level with segment bar value (v2.14). */
+        default void onLevelDetailed(double rmsDbFs, AudioLevel.Level level,
+                                     int segments, float level01) {
+        }
+
+        /** Raw 16-bit little-endian PCM chunk for streaming consumers. */
+        default void onPcm(byte[] data16, int length, double rms) {
+        }
+
         /** Speech ended (or the session cap hit): the clip is ready to send. */
         void onAutoStop();
 
@@ -52,7 +61,8 @@ public final class ProcessedAudioRecorder {
     private static final String TAG = "ProcessedAudio";
     public static final int SAMPLE_RATE = 16000;
     static final long MIN_RECORD_MS = 700;
-    static final long HANGOVER_MS = 1200;
+    /** Silence after speech before a clip ends (listen-until-stop, v2.14). */
+    static final long HANGOVER_MS = 900;
     static final long MAX_RECORD_MS = 15000;
     private static final int BUFFER_SAMPLES = 1024;
 
@@ -64,6 +74,17 @@ public final class ProcessedAudioRecorder {
     private Thread thread;
     private File outFile;
     private Listener listener;
+    private volatile boolean streamingMode = false;
+    private AudioLevel.Tracker tracker = new AudioLevel.Tracker(true);
+
+    /** Streaming consumers (Gemini Live) own endpointing; recorder must not auto-stop. */
+    public void setStreamingMode(boolean streaming) {
+        this.streamingMode = streaming;
+    }
+
+    public AudioLevel.Tracker tracker() {
+        return tracker;
+    }
 
     public boolean isRecording() {
         return recording;
@@ -75,8 +96,9 @@ public final class ProcessedAudioRecorder {
         }
         this.outFile = wavFile;
         this.listener = l;
+        this.tracker = new AudioLevel.Tracker(true);
         try {
-            if (wavFile.exists()) {
+            if (wavFile != null && wavFile.exists()) {
                 wavFile.delete();
             }
         } catch (Exception ignore) {
@@ -158,13 +180,13 @@ public final class ProcessedAudioRecorder {
 
     private void recordLoop() {
         long started = SystemClock.uptimeMillis();
-        long lastVoice = started;
-        boolean heardVoice = false;
         long lastLevelSent = 0L;
         FileOutputStream fos = null;
         try {
-            fos = new FileOutputStream(outFile);
-            fos.write(new byte[44]); // placeholder WAV header, rewritten on stop
+            if (outFile != null) {
+                fos = new FileOutputStream(outFile);
+                fos.write(new byte[44]); // placeholder WAV header, rewritten on stop
+            }
             rec.startRecording();
             short[] buf = new short[BUFFER_SAMPLES];
             ByteBuffer bytes = ByteBuffer.allocate(BUFFER_SAMPLES * 2).order(ByteOrder.LITTLE_ENDIAN);
@@ -175,26 +197,40 @@ public final class ProcessedAudioRecorder {
                 }
                 bytes.clear();
                 bytes.asShortBuffer().put(buf, 0, n);
-                fos.write(bytes.array(), 0, n * 2);
+                byte[] chunk = new byte[n * 2];
+                System.arraycopy(bytes.array(), 0, chunk, 0, n * 2);
+                if (fos != null) {
+                    fos.write(chunk, 0, n * 2);
+                }
                 double rms = AudioLevel.rms(buf, n);
                 long now = SystemClock.uptimeMillis();
-                if (AudioLevel.isVoice(rms)) {
-                    heardVoice = true;
-                    lastVoice = now;
+                // Smoothed, adaptive, debounced level (v2.14): no flicker,
+                // no absolute-threshold "too quiet" while speaking close.
+                AudioLevel.Level level = tracker.update(AudioLevel.rmsToDbFs(rms), now);
+                Listener l0 = listener;
+                if (l0 != null) {
+                    try {
+                        l0.onPcm(chunk, chunk.length, rms);
+                    } catch (Exception ignore) {
+                    }
                 }
                 if (listener != null && now - lastLevelSent >= 150) {
                     lastLevelSent = now;
-                    listener.onLevel(rms, AudioLevel.classifyPcm(rms));
+                    listener.onLevel(rms, level);
+                    listener.onLevelDetailed(tracker.smoothedDb(), level,
+                            tracker.segments(), tracker.level01());
                 }
-                boolean ended = AudioLevel.shouldEnd(now, started, lastVoice, heardVoice,
-                        MIN_RECORD_MS, HANGOVER_MS);
-                boolean capped = now - started >= MAX_RECORD_MS;
-                if (ended || capped) {
-                    Listener l = listener;
-                    if (l != null) {
-                        l.onAutoStop();
+                if (!streamingMode) {
+                    boolean ended = AudioLevel.shouldEnd(now, started, tracker.lastSpeechMs(),
+                            tracker.heardSpeech(), MIN_RECORD_MS, HANGOVER_MS);
+                    boolean capped = now - started >= MAX_RECORD_MS;
+                    if (ended || capped) {
+                        Listener l = listener;
+                        if (l != null) {
+                            l.onAutoStop();
+                        }
+                        return;
                     }
-                    return;
                 }
             }
         } catch (Exception e) {

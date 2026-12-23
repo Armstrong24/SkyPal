@@ -17,8 +17,8 @@ android {
         applicationId "com.skydive.mini"
         minSdk 26
         targetSdk 36
-        versionCode 24
-        versionName "2.13"
+        versionCode 25
+        versionName "2.14"
 
         ndk {
             // 64-bit only: almost all phones from 2017 and newer are arm64. This cuts the APK by about 26 MB.
@@ -60,7 +60,9 @@ android {
 }
 
 dependencies {
-    // No runtime dependencies: speech uses the phone's built-in recogniser
-    // (with optional Groq Whisper fallback), so the APK stays small.
+    // Speech: phone recogniser (no dependency) primary; Gemini Live uses a
+    // WebSocket client (OkHttp 3.x, pure Java) only when the user saves
+    // their own Gemini key. Groq Whisper fallback uses plain HttpURLConnection.
+    implementation 'com.squareup.okhttp3:okhttp:3.12.13'
     testImplementation 'junit:junit:4.13.2'
 }

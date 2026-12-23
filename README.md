@@ -4,11 +4,41 @@ SkyPal is a voice copilot for Android. Tap the glass orb in the app to turn on t
 
 It is a native Java Android app. Voice input uses your phone’s built-in voice recogniser in the language you pick in Settings (English (India) by default, which handles Indian English accents well), with Groq Whisper as a fallback when you add a free Groq key. The **"Hey SkyPal"** wake word works while the floating bot is on. Phone actions and screen tasks run on the phone. Your API keys are the fallback for open questions and hard tasks.
 
-- **Latest version:** 2.12 (versionCode 23)
+- **Latest version:** 2.14 (versionCode 25)
 - **APK size:** see the release asset for this version (arm64 phones only; no bundled speech model, so the APK is much smaller than v2.11)
 - **Minimum Android:** 8.0 (API 26)
 - **Target Android:** 16 (API 36)
 - **Signing key:** same key as v1.x (certificate SHA-256 `b3a00d80474745d7098262eaac53f5c8bb8245a705462ffe1981b2e2546ae435`)
+
+## What's new in 2.14
+
+- **No more flickering "voice too low".** In 2.13 the level label was reclassified on
+  every recogniser callback with fixed thresholds, and on phones whose
+  `SpeechRecognizer` RMS barely moves it kept saying "Too quiet" while you spoke
+  close to the mic. 2.14 replaces that with a smoothed level `Tracker` (exponential
+  smoothing, a learned ambient noise floor, hysteresis and ~700 ms debounce), so
+  the state cannot flip frame to frame. "Too quiet" now appears only after a
+  sustained window of genuinely near-floor energy — and only with evidence the
+  meter actually responds. The main screen also shows a live level bar/percent
+  and the partial transcript, so you can see SkyPal hearing you.
+- **Listen until you stop, then act.** A tap-to-talk session keeps taking partial
+  results while you talk. After about 900 ms of silence following your last words
+  it finalises the transcript, shows/beeps a clear "Got it — doing it…" transition,
+  and only then runs the command. Tap the orb/mic while speaking to finish now;
+  the red Stop button cancels without executing.
+- **Gemini Live streaming speech (optional, your own key).** Settings → **Voice
+  engine** can now use Google's Gemini Live transcription
+  (`gemini-transcribe-live-1`) over a WebSocket: 16 kHz PCM streams up, interim and
+  final transcripts come back while you talk, with server voice-activity detection
+  plus a client end-of-speech signal, so the same listen-until-stop → execute flow
+  applies. It is opt-in and BYOK: paste your own free Gemini API key (or reuse a
+  saved Gemini AI key), nothing is bundled. Audio goes to Google only while a
+  tapped session runs. Any failure falls back automatically to the phone
+  recogniser, then to Groq Whisper if you saved that key. Wake-word listening
+  never uses Gemini Live. See the 2.14 section below for documented limits.
+- **Everything from 2.13 stays:** noisy-room level prompts, locale retries
+  (en-IN → en-US), processed-audio Whisper fallback, screen-change polling for
+  faster verified taps, and the MIT LICENSE.
 
 ## Download the APK
 
@@ -98,11 +128,12 @@ Notes:
 - For a free OpenAI-compatible endpoint, pick a fast model that supports tool calls, for example `nemotron-3.5-lightning-free` or `beam-contributor`. Avoid reasoning models for normal tasks; they take more time.
 - Your keys are stored only on the phone in encrypted form. SkyPal sends a key only to the provider that owns it.
 
-### 4. Voice input (phone recogniser, Groq Whisper fallback)
+### 4. Voice input (phone recogniser, Gemini Live option, Groq Whisper fallback)
 
 SkyPal prefers your phone's built-in voice recogniser and falls back to Groq Whisper only when needed:
 
-- **Phone recogniser (default, no key needed):** Android's `SpeechRecognizer` in the language chosen in **Settings** under **Speech language** (English (India) `en-IN` by default). Free-form language model, partial words show on screen while you talk, and short silence waits (1.5 s complete / 1.0 s possible) so a command acts quickly after you finish. Tap the mic or the red Stop button to finish at once. This recogniser is tuned by your phone maker for local accents, including Indian English, and needs no downloaded model files.
+- **Phone recogniser (default, no key needed):** Android's `SpeechRecognizer` in the language chosen in **Settings** under **Speech language** (English (India) `en-IN` by default). Free-form language model, partial words show on screen while you talk. SkyPal keeps listening while you talk and, after roughly 900 ms of silence, shows "Got it — doing it…" and then executes — tap the orb/mic to finish now, or the red Stop button to cancel. The level meter is smoothed against a learned noise floor (no flicker, no false "too low").
+- **Gemini Live streaming (optional, your own key):** in **Settings → Voice engine**, pick "Gemini Live streaming" and paste a Gemini API key (`AIza…`, free from Google AI Studio — the **Get a free Gemini key** button opens it). Microphone audio streams to Google over an encrypted connection only during a tapped session; interim words appear live and the server's voice-activity detection ends the turn when you stop. The free tier is rate/usage limited and those limits can change; beyond it, Google bills per token on a paid plan. If anything fails, SkyPal automatically falls back to the phone recogniser, then Groq Whisper. This recogniser is tuned by your phone maker for local accents, including Indian English, and needs no downloaded model files.
 - **Groq Whisper fallback (only with your own key):** if the phone recogniser is missing or reports a network/server error, and you have saved a Groq key (the separate speech key, or a Groq AI key), SkyPal records a short clip on the phone and sends it to Groq Whisper (`whisper-large-v3-turbo`). Whisper handles many English accents and real names well. Keys are always entered by you in Settings (BYOK); no key is bundled with the app.
 - **Wake word:** while the floating bot is on, say **"Hey SkyPal"** and the bot starts listening at once. If the bot is hidden as a dot, the wake word brings it back. The microphone stays ready in the background, so turn the switch off in **Settings** to save battery. Saying the wake word and the command in one sentence also works.
 - **Simple Hindi-English commands** in Latin letters still run on the phone, for example "WhatsApp kholo", "YouTube par cats chalao", "volume badhao", "flashlight on karo", "search karo weather" and "dhundho news". Common speech slips such as "whats app" and "you tube" are fixed for local commands.
@@ -255,7 +286,7 @@ apk-site/                      Download page deploy files (worker, manifest, ass
 
 ## How it works
 
-1. You speak or type. Speech goes through `DeviceStt`: the phone's built-in recogniser in your chosen language (English (India) by default), with partial results on screen. If the recogniser is unavailable or a network/server error occurs and you saved a Groq key, `CloudStt` records a clip and transcribes it with Groq Whisper. Partial and final text go to the same command handler. The floating bot turns on in wake mode only when you tap the orb. The old `OfflineStt` (Sherpa-ONNX) engine was removed in v2.12; it remains in git history at v2.11 if a future offline mode is wanted.
+1. You speak or type. Speech goes through `DeviceStt`: the phone's built-in recogniser in your chosen language (English (India) by default), with partial results on screen. If you chose Gemini Live in Settings and saved your own Gemini key, `GeminiLiveStt` streams 16 kHz audio to Google and receives interim/final transcripts (any failure falls back to the phone recogniser). If the recogniser is unavailable or a network/server error occurs and you saved a Groq key, `CloudStt` records a clip and transcribes it with Groq Whisper. Partial and final text go to the same command handler. The floating bot turns on in wake mode only when you tap the orb. The old `OfflineStt` (Sherpa-ONNX) engine was removed in v2.12; it remains in git history at v2.11 if a future offline mode is wanted.
 2. `Brain` runs each command on one worker thread. It first tries local fast paths: phone commands, math, time, WhatsApp by name, calculator and app search. These need no network and no key. The red Stop button cancels the run and drops queued taps.
 3. If the request needs AI, `LlmClient` calls your OpenAI-compatible provider with a short system prompt and a small tool list. Each call has a hard 12 second deadline, so a slow model never makes you wait.
 4. The AI picks tools. `ActionExecutor` runs them. The loop stops after at most 12 tool steps. Screen actions wait for the real text box or key instead of fixed sleeps, so most tasks start faster.
@@ -264,6 +295,7 @@ apk-site/                      Download page deploy files (worker, manifest, ass
 
 ## Version history
 
+- **2.14** – Flicker/false "voice too low" fixed with a smoothed, adaptive noise-floor level tracker (hysteresis + debounce, sustained-quiet evidence, live level bar and partial transcript). Listen-until-stop endpointing: SkyPal waits for about 900 ms of silence, shows "Got it — doing it…", then acts; tap to finish now, Stop to cancel. Optional Gemini Live streaming speech (`gemini-transcribe-live-1`, your own BYOK key, automatic fallback) with documented free-tier limits in the 2.14 section. 29 unit tests.
 - **2.12** – Speech input rebuilt. The bundled offline Sherpa-ONNX model (which needed manually downloaded files and often missed Indian English) is removed; SkyPal now listens with the phone's built-in voice recogniser in your chosen language, English (India) by default, with Groq Whisper as a fallback when you save your own free Groq key (BYOK, nothing bundled). The APK is much smaller with no model inside. Safer typing: `type_text` no longer presses Enter outside search boxes, so a message or form is never sent by accident. Saved keys now fail closed: if the Android Keystore cannot encrypt, SkyPal stores nothing instead of a reversible local mask, and old mask-decoded keys must be entered again. The orb announces Listening/Thinking states, top-bar and send buttons are larger (48dp), and the first unit tests cover wake-phrase parsing, the search-submit guard, dangerous-tap words and key masking. Same signing key for release builds; your settings stay.
 - **2.11** – Saved API keys are now encrypted with the Android Keystore and hidden. Each provider keeps its own key, model and saved model list, so adding OpenRouter or any OpenAI-compatible site no longer wipes the earlier key or models. Tap Save to store a key; the key box stays empty and shows only a masked label such as `••••abcd`. Leave the box empty to keep the saved key or type a new key to replace it. You can stack keys for Groq, Gemini, OpenRouter, FreeAI and custom OpenAI-compatible sites, switch between them in the provider list, and pick models from the saved list on the phone or refresh it from the provider. The separate Groq speech key is also encrypted and hidden. Old plain text keys are moved into the encrypted store on first start. Same signing key; your settings stay.
 - **2.10** – Fixed app search tapping the microphone instead of the search box in YouTube and other apps. The old field finder used the first loose text match, so YouTube's "Search with your voice" mic button won over the real search bar and SkyPal opened voice search. Now SkyPal scores every candidate by its label, hint, resource id and screen layout: editable boxes and wide search bars near the top win, and mic, voice, speak and listening buttons are never tapped. If a search box is not ready, SkyPal tries the search label, then the wide search bar at the top, then taps the box and types. If a voice screen is already open, it presses back and tries the search bar again. The AI prompt also tells the model to type in the Search box and never tap a mic. This works for any app. App search uses the phone code, not the AI, so the model is not the cause; `subq-savant-1.4` reasons before it answers and is slower for chat, so use `auto/coding:free` or another fast model for quick questions. Same signing key; your settings stay.
@@ -358,7 +390,7 @@ provider console.
 
 ### Release signing (so updates install cleanly)
 
-Debug APKs (like the downloadable `SkyPal-v2.13-debug.apk`) are signed with the debug
+Debug APKs (like the downloadable `SkyPal-v2.14-debug.apk`) are signed with the debug
 key: install them fresh (uninstall any release-signed build first). For a sellable
 release, create your own keystore once, keep it secret and backed up, put a
 `keystore.properties` next to `android/` (see `android/app/build.gradle` — it is
@@ -374,3 +406,71 @@ future update and every store; losing it means users must uninstall to change ke
 - [ ] Data-safety / AI-use declarations filled per store rules
 - [ ] On-device test pass on a real phone in a noisy room (en-IN speech, wake word,
       taps across your top apps) — automated unit tests cannot prove this
+## 2.14 — stable level meter, listen-until-stop, Gemini Live option (Dec 2026)
+
+### Why 2.13 flickered and said "voice too low"
+
+2.13 classified every recogniser RMS callback independently against fixed
+thresholds (below 0.5 dB = "Too quiet"). On phones where the recogniser RMS stays
+near zero even at close range, that meant a permanent false "Too quiet" and rapid
+Listening/Noisy flipping. The 2.14 `AudioLevel.Tracker` fixes the root cause:
+exponential smoothing, a rolling learned noise floor, 4 dB/2 dB speech
+hysteresis, ~700 ms state debounce, and "Too quiet" only after ~900 ms of
+sustained near-floor energy with proof the meter responds. In device-recogniser
+mode the meter uses the recogniser's own RMS — no second recorder ever opens the
+mic, so nothing fights over it. The main screen shows a level bar (percent +
+5-segment indicator) next to the live partial transcript.
+
+### Listen until you stop, then act
+
+Tap-to-talk sessions keep accepting partial results while you speak. When no new
+partial arrives for about 900 ms and the level tracker agrees you have stopped,
+the session finalises, the orb/status shows "Got it — doing it…" (with a short
+beep in the floating bot), and only then does `Brain` run the command. Tunables
+live in one place (`DeviceStt.END_SILENCE_MS`). Tapping the orb/mic while speaking
+finishes immediately; Stop cancels without executing. No-match locale retries
+stay bounded (at most 3 attempts). The no-key default path is unchanged and free.
+
+### Gemini Live — is it possible, and what are the limits?
+
+Yes. 2.14 implements it for real as an opt-in provider (`GeminiLiveStt`, OkHttp
+WebSocket), built from Google's official Live API docs
+(https://ai.google.dev/gemini-api/docs/live-api and
+https://ai.google.dev/gemini-api/docs/live-api/live-transcribe):
+
+- Dedicated transcription model `gemini-transcribe-live-1` (Stable/GA) on the
+  `BidiGenerateContent` WebSocket; raw 16-bit mono PCM at 16 kHz, no WAV header.
+- Server voice-activity detection by default, plus this client's hybrid
+  end-of-speech signal; interim transcripts while you talk, finalised segments
+  when you stop (`turnComplete`).
+- Language codes are passed when you set one; an empty list lets Google detect
+  automatically (English (India) included among its languages).
+- Session cap: transcription sessions run up to about 10 minutes (the app caps
+  its own session at 9 minutes); connections idle out after setup if unused.
+- **Usage/cost:** there is a free tier, but it is rate- and usage-limited
+  (requests/tokens per minute and per day) and Google can change those limits;
+  beyond the free tier the model is billed per token on a paid plan. Free-tier
+  content may be used by Google to improve its products. Free does not mean
+  unlimited — check https://ai.google.dev/gemini-api/docs/pricing before relying
+  on it.
+- **Privacy:** in this mode your tapped-session audio is sent to Google for
+  transcription. Nothing streams in the background, the wake word never uses
+  Gemini Live, and on any error SkyPal falls back to the phone recogniser, then
+  Groq Whisper if you saved that key.
+- **Keys (BYOK):** paste your own Gemini key in Settings (or reuse a saved Gemini
+  AI provider key). No key is bundled in the app or this repo. Keys are stored
+  encrypted via KeyVault, which fails closed. Ephemeral-token flows for
+  client-side apps exist in Google's docs; this build uses the documented
+  direct key route because it is a personal BYOK app — do not reuse this pattern
+  in a shipped multi-user product without a backend token broker.
+
+### Tests
+
+29 JVM unit tests, all passing (`testDebugUnitTest`): ActionExecutor 3,
+AudioLevel 11 (including adaptive-floor, hysteresis/debounce, stuck-RMS and
+sustained-quiet regressions), DeviceStt 6, GeminiLiveStt 6 (setup/audio JSON,
+interim vs final extraction, turn detection, segment de-duping), KeyVault 3.
+Automated tests cannot prove real-phone behaviour in noise — please test the
+level bar close to the mic, en-IN accuracy in a noisy room, and Gemini Live with
+your own key on your phone, and note which apps/tasks still miss.
+

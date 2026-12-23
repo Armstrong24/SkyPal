@@ -27,6 +27,7 @@ import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -47,6 +48,9 @@ public class MainActivity extends Activity {
     private ScrollView scroll;
     private TextView status;
     private View statusDot;
+    private ProgressBar levelBar;
+    private TextView levelLabel;
+    private Runnable pendingExec = null;
     private EditText input;
     private BotOrbView btnMic;
     private ImageButton btnSend;
@@ -74,6 +78,8 @@ public class MainActivity extends Activity {
         scroll = findViewById(R.id.scroll);
         status = findViewById(R.id.status);
         statusDot = findViewById(R.id.statusDot);
+        levelBar = findViewById(R.id.levelBar);
+        levelLabel = findViewById(R.id.levelLabel);
         input = findViewById(R.id.input);
         btnMic = findViewById(R.id.btnMic);
         btnSend = findViewById(R.id.btnSend);
@@ -232,6 +238,22 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onMicLevel(AudioLevel.Level level, int segments, float level01, String prompt) {
+                if (listening) {
+                    updateLevel(level, segments, level01);
+                }
+            }
+
+            @Override
+            public void onEndpoint(String text) {
+                if (text != null && !text.trim().isEmpty()) {
+                    setStatus("Got it — doing it…");
+                    updateLevel(AudioLevel.Level.LISTENING, AudioLevel.SEGMENTS, 1f);
+                    btnMic.setMode(BotOrbView.MODE_BUSY);
+                }
+            }
+
+            @Override
             public void onPartial(String text) {
                 if (!listening || text == null || text.isEmpty()) {
                     return;
@@ -246,9 +268,22 @@ public class MainActivity extends Activity {
                 lastPartial = "";
                 String clean = text == null ? "" : text.trim();
                 if (!clean.isEmpty()) {
-                    handleUser(clean);
+                    if (pendingExec != null && status != null) {
+                        status.removeCallbacks(pendingExec);
+                    }
+                    pendingExec = () -> {
+                        pendingExec = null;
+                        handleUser(clean);
+                    };
+                    btnMic.setMode(BotOrbView.MODE_BUSY);
+                    if (status != null) {
+                        status.postDelayed(pendingExec, 350);
+                    } else {
+                        handleUser(clean);
+                    }
                 } else {
                     setStatus("I did not catch that. Tap the mic and try again.");
+                    updateLevel(AudioLevel.Level.LISTENING, 0, 0f);
                 }
             }
 
@@ -268,7 +303,21 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void updateLevel(AudioLevel.Level level, int segments, float level01) {
+        if (levelBar != null) {
+            levelBar.setProgress(Math.max(0, Math.min(100, Math.round(level01 * 100))));
+        }
+        if (levelLabel != null) {
+            levelLabel.setText(AudioLevel.label(level) + " " + AudioLevel.segmentBar(segments)
+                    + " " + Math.round(level01 * 100) + "%");
+        }
+    }
+
     private void stopListening() {
+        if (pendingExec != null && status != null) {
+            status.removeCallbacks(pendingExec);
+            pendingExec = null;
+        }
         if (deviceStt.isActive()) {
             setStatus("Stopping…");
             deviceStt.stop();
@@ -278,6 +327,10 @@ public class MainActivity extends Activity {
     }
 
     private void cancelListening() {
+        if (pendingExec != null && status != null) {
+            status.removeCallbacks(pendingExec);
+            pendingExec = null;
+        }
         deviceStt.cancel();
         resetListening();
         lastPartial = "";

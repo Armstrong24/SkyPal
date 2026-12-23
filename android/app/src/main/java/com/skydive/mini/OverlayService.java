@@ -76,6 +76,7 @@ public class OverlayService extends Service {
     private boolean hidden = false;
     private boolean wakeActive = false;
     private String lastPartial = "";
+    private Runnable pendingExec = null;
     private int savedX = 0;
     private int savedY = 0;
 
@@ -385,6 +386,10 @@ public class OverlayService extends Service {
     }
 
     private void onBubbleTap() {
+        if (pendingExec != null) {
+            showPill("Got it — doing it…", 1000);
+            return;
+        }
         if (busy) {
             showPill("One moment…", 1200);
             return;
@@ -398,6 +403,10 @@ public class OverlayService extends Service {
 
     /** Red stop button: stop listening, stop the running task, stop talking, close the pill. */
     private void stopEverything() {
+        if (pendingExec != null) {
+            main.removeCallbacks(pendingExec);
+            pendingExec = null;
+        }
         if (brain != null) {
             brain.cancel();
         }
@@ -610,6 +619,19 @@ public class OverlayService extends Service {
         }
 
         @Override
+        public void onEndpoint(String text) {
+            // User stopped talking: clear "Got it — doing it" transition,
+            // then onFinal runs the command (v2.14 listen-until-stop).
+            if (text != null && !text.trim().isEmpty()) {
+                beep(ToneGenerator.TONE_PROP_BEEP);
+                if (bubble != null) {
+                    setBubbleMode(BotOrbView.MODE_BUSY);
+                }
+                showPill("Got it — doing it…", 0);
+            }
+        }
+
+        @Override
         public void onFinal(String text) {
             listening = false;
             transcribing = false;
@@ -618,7 +640,16 @@ public class OverlayService extends Service {
             setBubbleMode(BotOrbView.MODE_IDLE);
             String clean = text == null ? "" : text.trim();
             if (!clean.isEmpty()) {
-                handleUser(clean);
+                // Brief, visible beat on "Got it — doing it…" so the user
+                // sees listening correctly ended before actions start.
+                if (pendingExec != null) {
+                    main.removeCallbacks(pendingExec);
+                }
+                pendingExec = () -> {
+                    pendingExec = null;
+                    handleUser(clean);
+                };
+                main.postDelayed(pendingExec, 350);
             } else {
                 showPill("I did not catch that. Tap the mic and try again.", 3500);
                 resumeWakeSoon();
@@ -681,6 +712,10 @@ public class OverlayService extends Service {
     }
 
     private void stopListeningQuiet() {
+        if (pendingExec != null) {
+            main.removeCallbacks(pendingExec);
+            pendingExec = null;
+        }
         main.removeCallbacks(resumeWake);
         if (deviceStt != null) {
             deviceStt.cancel();

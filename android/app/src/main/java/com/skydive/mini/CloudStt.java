@@ -34,6 +34,9 @@ public class CloudStt {
         /** Mic level state for the UI, e.g. AudioLevel.prompt(...) text. */
         default void onVoiceLevel(String prompt) {
         }
+
+        default void onMicLevel(AudioLevel.Level level, int segments, float level01, String prompt) {
+        }
     }
 
     private static final String TAG = "CloudStt";
@@ -90,6 +93,15 @@ public class CloudStt {
             @Override
             public void onLevel(double rms, AudioLevel.Level level) {
                 listener.onVoiceLevel(AudioLevel.prompt(level));
+            }
+
+            @Override
+            public void onLevelDetailed(double rmsDbFs, AudioLevel.Level level,
+                                         int segments, float level01) {
+                // Smoothed/adaptive/debounced label + segment bar (v2.14).
+                String text = AudioLevel.prompt(level, segments);
+                listener.onVoiceLevel(text);
+                listener.onMicLevel(level, segments, level01, text);
             }
 
             @Override

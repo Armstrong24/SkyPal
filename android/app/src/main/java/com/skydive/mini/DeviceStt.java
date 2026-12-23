@@ -26,6 +26,14 @@ import java.util.Locale;
  * is handed to {@link CloudStt} (Groq Whisper). Keys stay on the device and
  * are entered by the user in Settings (BYOK); none are bundled with the app.
  *
+ * Optional v2.14 engine: when the user picks Gemini Live in Settings and
+ * saves their own Gemini key, tap-to-talk commands stream through
+ * {@link GeminiLiveStt} (gemini-transcribe-live-1) with interim partials
+ * and server turn-complete endpointing, falling back once to this device
+ * recogniser on any failure. The wake-word path never uses Gemini Live.
+ * Listening keeps capturing partials until the user pauses ~900 ms
+ * (END_SILENCE_MS, one place), then onEndpoint fires and the command runs.
+ *
  * Noisy-room handling (2.13): on no-match / speech-timeout the recogniser is
  * retried once per locale (saved language first, then en-US, then en-IN)
  * with a "did not catch that" prompt, and the best-scoring transcript is
@@ -60,6 +68,18 @@ public final class DeviceStt {
         /** Mic level changed: AudioLevel.prompt(...) text for the UI. */
         default void onVoiceLevel(String prompt) {
         }
+
+        /** Detailed mic level for bars/meters (v2.14); fires with onVoiceLevel. */
+        default void onMicLevel(AudioLevel.Level level, int segments, float level01, String prompt) {
+        }
+
+        /**
+         * Listening ended because the user stopped talking and a non-empty
+         * transcript is about to run ("Got it - doing it" transition).
+         * Fired just before onFinal.
+         */
+        default void onEndpoint(String text) {
+        }
     }
 
     private static final String TAG = "DeviceStt";
@@ -69,6 +89,8 @@ public final class DeviceStt {
     private static final long RETRY_DELAY_MS = 350;
     /** One reprompt per locale attempt (2 locales => up to 3 tries total). */
     static final int MAX_NO_MATCH_ATTEMPTS = 3;
+    /** Silence after the last partial/speech that ends a command (v2.14). */
+    static final long END_SILENCE_MS = 900L;
 
     private static final String[] WAKE_PHRASES = {
             "hey sky pal", "hey skypal",
@@ -86,6 +108,11 @@ public final class DeviceStt {
 
     private SpeechRecognizer recognizer;
     private CloudStt cloudStt;
+    private GeminiLiveStt geminiStt;
+    private volatile boolean geminiFallbackTried = false;
+    private volatile AudioLevel.Tracker levelTracker = new AudioLevel.Tracker(false);
+    private volatile long lastPartialAtMs = 0L;
+    private volatile String lastPartialText = "";
     private volatile Listener listener;
     private volatile boolean active = false;
     private volatile boolean released = false;
@@ -118,6 +145,29 @@ public final class DeviceStt {
     };
 
     private final Runnable stopFinish = () -> finishStopped();
+
+    private final Runnable endpointCheck = this::endpointTick;
+
+    /** Listen-until-stop tick: no new partial for END_SILENCE_MS and no
+     * speech energy on the meter -> finish this utterance now (v2.14). */
+    private void endpointTick() {
+        synchronized (lock) {
+            if (released || cancelRequested || stopRequested || !active || wakeMode
+                    || !sessionLive || lastPartialText == null || lastPartialText.isEmpty()) {
+                return;
+            }
+            long now = android.os.SystemClock.uptimeMillis();
+            if (now - lastPartialAtMs < END_SILENCE_MS) {
+                return;
+            }
+            AudioLevel.Tracker t = levelTracker;
+            if (t != null && t.speechActive(now, END_SILENCE_MS)) {
+                main.postDelayed(endpointCheck, 250);
+                return;
+            }
+        }
+        stop();
+    }
 
     public DeviceStt(Context context) {
         this.ctx = context.getApplicationContext();
@@ -161,6 +211,11 @@ public final class DeviceStt {
             localeAttemptIndex = 0;
             noMatchAttempts = 0;
             lastLevelPrompt = "";
+            geminiFallbackTried = false;
+            geminiStt = null;
+            levelTracker = new AudioLevel.Tracker(false);
+            lastPartialAtMs = 0L;
+            lastPartialText = "";
         }
         main.post(this::startSession);
     }
@@ -190,12 +245,18 @@ public final class DeviceStt {
     /** Finish the current utterance: sends the final transcript if one arrives, else onStopped(). */
     public void stop() {
         CloudStt cloud;
+        GeminiLiveStt gemini;
         synchronized (lock) {
             if (!active) {
                 return;
             }
             stopRequested = true;
             cloud = cloudStt;
+            gemini = geminiStt;
+        }
+        if (gemini != null) {
+            gemini.stopAndTranscribe();
+            return;
         }
         if (cloud != null && cloud.isRecording()) {
             cloud.stopAndTranscribe();
@@ -216,6 +277,7 @@ public final class DeviceStt {
     /** Stop immediately. No transcript is sent. */
     public void cancel() {
         CloudStt cloud;
+        GeminiLiveStt gemini;
         synchronized (lock) {
             cancelRequested = true;
             stopRequested = false;
@@ -224,6 +286,13 @@ public final class DeviceStt {
             listener = null;
             cloud = cloudStt;
             cloudStt = null;
+            gemini = geminiStt;
+            geminiStt = null;
+            lastPartialText = "";
+        }
+        main.removeCallbacks(endpointCheck);
+        if (gemini != null) {
+            gemini.cancel();
         }
         main.removeCallbacks(wakeRestart);
         main.removeCallbacks(focusRestart);
@@ -249,10 +318,16 @@ public final class DeviceStt {
             sessionLive = false;
             listener = null;
             cloudStt = null;
+            GeminiLiveStt gemini = geminiStt;
+            geminiStt = null;
+            if (gemini != null) {
+                main.post(gemini::cancel);
+            }
         }
         main.removeCallbacks(wakeRestart);
         main.removeCallbacks(focusRestart);
         main.removeCallbacks(stopFinish);
+        main.removeCallbacks(endpointCheck);
         main.post(() -> {
             if (recognizer != null) {
                 try {
@@ -271,9 +346,18 @@ public final class DeviceStt {
             if (released || cancelRequested || !active || sessionLive || listener == null) {
                 return;
             }
-            if (cloudStt != null) {
+            if (cloudStt != null || geminiStt != null) {
                 return;
             }
+        }
+        // Optional Gemini Live streaming engine for tap-to-talk commands
+        // (never for the wake-word path). One bounded fallback to the
+        // phone recogniser on any failure.
+        if (!wakeMode && !geminiFallbackTried && geminiChosen()) {
+            if (startGeminiSession()) {
+                return;
+            }
+            geminiFallbackTried = true;
         }
         try {
             if (recognizer == null) {
@@ -305,7 +389,7 @@ public final class DeviceStt {
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
-        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, END_SILENCE_MS);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 800L);
         return intent;
     }
@@ -424,7 +508,17 @@ public final class DeviceStt {
             if (!active || cancelRequested || wakeMode) {
                 return;
             }
-            String prompt = AudioLevel.prompt(AudioLevel.classifyDb(rmsdB));
+            // Smoothed + adaptive + debounced (v2.14): the old per-callback
+            // fixed threshold flickered and cried "too quiet" on phones
+            // whose RMS dB stays near 0 even when speaking close.
+            AudioLevel.Tracker t = levelTracker;
+            if (t == null) {
+                t = new AudioLevel.Tracker(false);
+                levelTracker = t;
+            }
+            long now = android.os.SystemClock.uptimeMillis();
+            AudioLevel.Level level = t.update(rmsdB, now);
+            String prompt = AudioLevel.prompt(level, t.segments());
             if (prompt.equals(lastLevelPrompt)) {
                 return;
             }
@@ -432,6 +526,7 @@ public final class DeviceStt {
             Listener l = listener;
             if (l != null) {
                 l.onVoiceLevel(prompt);
+                l.onMicLevel(level, t.segments(), t.level01(), prompt);
             }
         }
 
@@ -463,6 +558,10 @@ public final class DeviceStt {
             String text = bestText(partialResults);
             Listener l = listener;
             if (l != null && !text.isEmpty()) {
+                lastPartialText = text;
+                lastPartialAtMs = android.os.SystemClock.uptimeMillis();
+                main.removeCallbacks(endpointCheck);
+                main.postDelayed(endpointCheck, END_SILENCE_MS + 120);
                 l.onPartial(text);
             }
         }
@@ -489,11 +588,13 @@ public final class DeviceStt {
             return;
         }
         String clean = text == null ? "" : text.trim();
+        main.removeCallbacks(endpointCheck);
         if (!wake) {
             synchronized (lock) {
                 active = false;
                 noMatchAttempts = 0;
                 localeAttemptIndex = 0;
+                lastPartialText = "";
             }
             if (clean.isEmpty()) {
                 if (stop) {
@@ -503,7 +604,9 @@ public final class DeviceStt {
                 }
             } else {
                 // Includes the tap-to-finish case: stopRequested still
-                // delivers the spoken command.
+                // delivers the spoken command. Show "Got it - doing it"
+                // first so the listen -> act transition is unmistakable.
+                notifyEndpoint(l, clean);
                 l.onFinal(clean);
             }
             return;
@@ -612,6 +715,137 @@ public final class DeviceStt {
         l.onError(errorMessage(error));
     }
 
+    private void notifyEndpoint(Listener l, String text) {
+        try {
+            l.onEndpoint(text);
+        } catch (Exception ignore) {
+        }
+    }
+
+    /** True when the user picked Gemini Live in Settings. */
+    private boolean geminiChosen() {
+        try {
+            return "gemini".equals(prefs.sttProvider());
+        } catch (Exception ignore) {
+            return false;
+        }
+    }
+
+    /**
+     * Start one Gemini Live streaming command session. Returns false when
+     * no Gemini key is saved (caller then uses the phone recogniser).
+     */
+    private boolean startGeminiSession() {
+        GeminiLiveStt gemini = new GeminiLiveStt(ctx, prefs);
+        if (!gemini.isAvailable()) {
+            return false;
+        }
+        synchronized (lock) {
+            if (released || cancelRequested || !active || listener == null) {
+                return false;
+            }
+            geminiStt = gemini;
+            sessionLive = true;
+        }
+        gemini.start(new GeminiLiveStt.Listener() {
+            @Override
+            public void onReady() {
+                Listener cb = listener;
+                if (cb != null && !cancelRequested) {
+                    cb.onReady();
+                }
+            }
+
+            @Override
+            public void onPartial(String text) {
+                if (cancelRequested || text == null || text.isEmpty()) {
+                    return;
+                }
+                lastPartialText = text;
+                lastPartialAtMs = android.os.SystemClock.uptimeMillis();
+                Listener cb = listener;
+                if (cb != null) {
+                    cb.onPartial(text);
+                }
+            }
+
+            @Override
+            public void onVoiceLevel(String prompt) {
+                Listener cb = listener;
+                if (cb != null && !cancelRequested && prompt != null && !prompt.equals(lastLevelPrompt)) {
+                    lastLevelPrompt = prompt;
+                    cb.onVoiceLevel(prompt);
+                }
+            }
+
+            @Override
+            public void onMicLevel(AudioLevel.Level level, int segments, float level01, String prompt) {
+                Listener cb = listener;
+                if (cb != null && !cancelRequested) {
+                    cb.onMicLevel(level, segments, level01, prompt);
+                }
+            }
+
+            @Override
+            public void onTranscribed(String text) {
+                synchronized (lock) {
+                    geminiStt = null;
+                    active = false;
+                    sessionLive = false;
+                    lastPartialText = "";
+                }
+                main.removeCallbacks(endpointCheck);
+                Listener cb = listener;
+                if (cb != null && !cancelRequested) {
+                    String clean = text == null ? "" : text.trim();
+                    if (!clean.isEmpty()) {
+                        notifyEndpoint(cb, clean);
+                    }
+                    cb.onFinal(clean);
+                }
+            }
+
+            @Override
+            public void onError(String message) {
+                boolean wasStop;
+                synchronized (lock) {
+                    geminiStt = null;
+                    sessionLive = false;
+                    wasStop = stopRequested;
+                }
+                if (released || cancelRequested) {
+                    return;
+                }
+                if (wasStop) {
+                    finishStopped();
+                    return;
+                }
+                if (!geminiFallbackTried) {
+                    // Bounded fallback: phone recogniser once (then the
+                    // usual Groq Whisper fallback inside its error path).
+                    geminiFallbackTried = true;
+                    main.post(() -> {
+                        Listener cb = listener;
+                        if (cb != null && !cancelRequested) {
+                            cb.onPrompt("Live voice unavailable - using your phone recogniser.");
+                        }
+                    });
+                    main.removeCallbacks(focusRestart);
+                    main.postDelayed(focusRestart, RETRY_DELAY_MS);
+                    return;
+                }
+                Listener cb = listener;
+                if (cb != null && !cancelRequested) {
+                    synchronized (lock) {
+                        active = false;
+                    }
+                    cb.onError(message);
+                }
+            }
+        });
+        return true;
+    }
+
     private void fallbackOrError(String recognizerMessage) {
         Listener l;
         synchronized (lock) {
@@ -661,6 +895,14 @@ public final class DeviceStt {
             }
 
             @Override
+            public void onMicLevel(AudioLevel.Level level, int segments, float level01, String prompt) {
+                Listener cb = listener;
+                if (cb != null && !cancelRequested) {
+                    cb.onMicLevel(level, segments, level01, prompt);
+                }
+            }
+
+            @Override
             public void onTranscribed(String text) {
                 synchronized (lock) {
                     cloudStt = null;
@@ -668,7 +910,11 @@ public final class DeviceStt {
                 }
                 Listener cb = listener;
                 if (cb != null && !cancelRequested) {
-                    cb.onFinal(text == null ? "" : text.trim());
+                    String clean = text == null ? "" : text.trim();
+                    if (!clean.isEmpty()) {
+                        notifyEndpoint(cb, clean);
+                    }
+                    cb.onFinal(clean);
                 }
             }
 
@@ -693,10 +939,12 @@ public final class DeviceStt {
                 return;
             }
             main.removeCallbacks(stopFinish);
+            main.removeCallbacks(endpointCheck);
             l = listener;
             active = false;
             sessionLive = false;
             listener = null;
+            lastPartialText = "";
         }
         if (l != null) {
             l.onStopped();

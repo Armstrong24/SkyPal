@@ -63,8 +63,11 @@ public class SettingsActivity extends Activity {
     private EditText etModel;
     private EditText etKey;
     private EditText etSttKey;
+    private EditText etGeminiKey;
     private TextView lblKeyState;
     private TextView lblSttState;
+    private TextView lblGeminiState;
+    private Spinner spinnerSttProvider;
     private Button btnPickSaved;
     private Switch swTts;
     private Switch swWake;
@@ -93,8 +96,11 @@ public class SettingsActivity extends Activity {
         etModel = findViewById(R.id.etModel);
         etKey = findViewById(R.id.etKey);
         etSttKey = findViewById(R.id.etSttKey);
+        etGeminiKey = findViewById(R.id.etGeminiKey);
         lblKeyState = findViewById(R.id.lblKeyState);
         lblSttState = findViewById(R.id.lblSttState);
+        lblGeminiState = findViewById(R.id.lblGeminiState);
+        spinnerSttProvider = findViewById(R.id.spinnerSttProvider);
         btnPickSaved = findViewById(R.id.btnPickSaved);
         swTts = findViewById(R.id.swTts);
         swWake = findViewById(R.id.swWake);
@@ -170,6 +176,39 @@ public class SettingsActivity extends Activity {
             etSttKey.setHint("Paste a free Groq key for speech (gsk_...)");
             lblSttState.setText("No speech key saved. This is optional — your phone's voice recogniser (English (India) by default) handles speech without a key.");
         }
+        // Voice engine spinner (phone recogniser vs Gemini Live).
+        String[] sttNames = new String[Prefs.STT_PROVIDERS.length];
+        for (int i = 0; i < Prefs.STT_PROVIDERS.length; i++) {
+            sttNames[i] = Prefs.STT_PROVIDERS[i][0];
+        }
+        ArrayAdapter<String> sttAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, sttNames);
+        sttAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerSttProvider.setAdapter(sttAdapter);
+        int sttIndex = "gemini".equals(prefs.sttProvider()) ? 1 : 0;
+        spinnerSttProvider.setSelection(sttIndex, false);
+
+        etGeminiKey.setText("");
+        String savedGemini = prefs.geminiApiKey();
+        if (!savedGemini.isEmpty()) {
+            etGeminiKey.setHint("Saved Gemini key (hidden). Type a new key to replace it.");
+            lblGeminiState.setText("Gemini key ready (hidden): " + KeyVault.masked(savedGemini)
+                    + ". Leave the box empty to keep it.");
+        } else {
+            etGeminiKey.setHint("Paste your Gemini API key (AIza...)");
+            lblGeminiState.setText("No Gemini Live key saved. You can reuse your saved Google Gemini AI key instead of pasting one here.");
+        }
+
+        Button btnGetGeminiKey = findViewById(R.id.btnGetGeminiKey);
+        if (btnGetGeminiKey != null) {
+            btnGetGeminiKey.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")));
+                } catch (Exception e) {
+                    Toast.makeText(this, "Could not open the browser.", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
         swTts.setChecked(prefs.ttsEnabled());
         swWake.setChecked(prefs.wakeWordEnabled());
         seekRate.setProgress(Math.max(0, Math.min(100, Math.round((prefs.ttsRate() - 0.5f) * 100))));
@@ -594,6 +633,15 @@ public class SettingsActivity extends Activity {
         prefs.saveOutput(swTts.isChecked(), rate, voiceLang);
         prefs.saveWakeWord(swWake.isChecked());
         prefs.saveSttKey(etSttKey.getText().toString());
+        prefs.saveGeminiKey(etGeminiKey == null ? "" : etGeminiKey.getText().toString());
+        int sttPos = spinnerSttProvider == null ? 0 : spinnerSttProvider.getSelectedItemPosition();
+        String sttProvider = (sttPos >= 0 && sttPos < Prefs.STT_PROVIDERS.length)
+                ? Prefs.STT_PROVIDERS[sttPos][1] : "device";
+        prefs.saveSttProvider(sttProvider);
+        if ("gemini".equals(sttProvider) && prefs.geminiApiKey().isEmpty()) {
+            Toast.makeText(this, "Saved. Note: Gemini Live needs a Gemini key - add one above, or SkyPal will use the phone recogniser.", Toast.LENGTH_LONG).show();
+            return;
+        }
         Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show();
         finish();
     }

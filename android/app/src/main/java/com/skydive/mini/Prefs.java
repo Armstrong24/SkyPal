@@ -16,6 +16,13 @@ public class Prefs {
     private static final String K_PROFILES = "profiles_v1";
     private static final String K_ACTIVE = "active_base";
     private static final String K_STT_KEY = "stt_key_enc";
+    private static final String K_GEMINI_KEY = "gemini_key_enc";
+
+    /** Voice engine choices for command sessions: phone recogniser or Gemini Live. */
+    public static final String[][] STT_PROVIDERS = {
+            {"Phone recogniser (default, free)", "device"},
+            {"Gemini Live streaming (free tier, own key)", "gemini"}
+    };
 
     public static final String[][] PRESETS = {
             {"Groq (free)", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b"},
@@ -322,6 +329,44 @@ public class Prefs {
             return;
         }
         sp.edit().putString(K_STT_KEY, KeyVault.encrypt(k)).apply();
+    }
+
+    /**
+     * Separate Gemini key used only for Gemini Live speech. Stored encrypted.
+     * Falls back to the saved Google Gemini AI key when the Gemini provider
+     * profile is active, so one key can serve both.
+     */
+    public String geminiApiKey() {
+        String enc = sp.getString(K_GEMINI_KEY, "");
+        String k = enc.isEmpty() ? "" : KeyVault.decrypt(enc);
+        k = LlmClient.cleanKey(k);
+        if (!k.isEmpty()) {
+            return k;
+        }
+        String base = baseUrl() == null ? "" : baseUrl().toLowerCase(Locale.ROOT);
+        if (base.contains("generativelanguage.googleapis.com")) {
+            return LlmClient.cleanKey(apiKey());
+        }
+        return "";
+    }
+
+    /** Saves a new Gemini Live speech key. An empty value keeps the saved key. */
+    public void saveGeminiKey(String key) {
+        String k = LlmClient.cleanKey(key);
+        if (k.isEmpty()) {
+            return;
+        }
+        sp.edit().putString(K_GEMINI_KEY, KeyVault.encrypt(k)).apply();
+    }
+
+    /** Voice engine for tap-to-talk commands: "device" (default) or "gemini". */
+    public String sttProvider() {
+        String v = sp.getString("stt_provider", "device");
+        return "gemini".equals(v) ? "gemini" : "device";
+    }
+
+    public void saveSttProvider(String provider) {
+        sp.edit().putString("stt_provider", "gemini".equals(provider) ? "gemini" : "device").apply();
     }
 
     /**

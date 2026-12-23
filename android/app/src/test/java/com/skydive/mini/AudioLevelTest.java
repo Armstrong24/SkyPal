@@ -56,4 +56,104 @@ public class AudioLevelTest {
         assertTrue(AudioLevel.isVoice(600));
         assertFalse(AudioLevel.isVoice(599));
     }
+
+    // ---- v2.14 Tracker: smoothed, adaptive floor, hysteresis, debounce ----
+
+    @Test
+    public void trackerPcmSilenceThenCloseSpeech() {
+        AudioLevel.Tracker t = new AudioLevel.Tracker(true);
+        double silence = AudioLevel.rmsToDbFs(60);
+        AudioLevel.Level st = AudioLevel.Level.LISTENING;
+        for (long now = 0; now <= 1900; now += 100) {
+            st = t.update(silence, now);
+        }
+        // Sustained near-floor silence on a known PCM scale: too quiet is honest here.
+        assertEquals(AudioLevel.Level.TOO_QUIET, st);
+        assertFalse(t.heardSpeech());
+
+        double closeSpeech = AudioLevel.rmsToDbFs(9000);
+        for (long now = 2000; now <= 2800; now += 100) {
+            st = t.update(closeSpeech, now);
+        }
+        // Speaking close to the mic registers clearly as listening, high bar.
+        assertEquals(AudioLevel.Level.LISTENING, st);
+        assertTrue(t.heardSpeech());
+        assertTrue(t.segments() >= 4);
+        assertTrue(t.speechActive(2800, 900));
+    }
+
+    @Test
+    public void trackerBorderlineInputDoesNotOscillate() {
+        AudioLevel.Tracker t = new AudioLevel.Tracker(true);
+        AudioLevel.Level prev = t.state();
+        int transitions = 0;
+        for (int i = 0; i < 80; i++) {
+            double db = (i % 2 == 0) ? -50.0 : -47.0;
+            AudioLevel.Level cur = t.update(db, i * 100L);
+            if (cur != prev) {
+                transitions++;
+                prev = cur;
+            }
+        }
+        assertTrue("expected at most 2 state flips, got " + transitions, transitions <= 2);
+    }
+
+    @Test
+    public void trackerStuckRecognizerRmsNeverSaysTooQuiet() {
+        // Regression for the v2.13 bug: many phones report RMS dB near 0
+        // even while speaking close. Old fixed rule (<0.5 dB) said
+        // "too quiet" and flickered. The tracker must stay Listening.
+        AudioLevel.Tracker t = new AudioLevel.Tracker(false);
+        boolean sawTooQuiet = false;
+        for (int i = 0; i < 50; i++) {
+            float db = (i % 2 == 0) ? 0.1f : 0.45f;
+            if (t.update(db, i * 80L) == AudioLevel.Level.TOO_QUIET) {
+                sawTooQuiet = true;
+            }
+        }
+        assertFalse(sawTooQuiet);
+        assertEquals(AudioLevel.Level.LISTENING, t.state());
+    }
+
+    @Test
+    public void trackerRecognizerQuietOnlyWithEvidence() {
+        AudioLevel.Tracker t = new AudioLevel.Tracker(false);
+        // No loud sound yet: RMS range is flat, cannot blame the user.
+        for (long now = 0; now <= 2000; now += 100) {
+            t.update(0.0, now);
+        }
+        assertEquals(AudioLevel.Level.LISTENING, t.state());
+        // A loud burst proves the meter responds...
+        for (long now = 2100; now <= 2400; now += 100) {
+            t.update(7.0, now);
+        }
+        // ...then sustained silence near the floor may say too quiet.
+        AudioLevel.Level st = AudioLevel.Level.LISTENING;
+        for (long now = 2500; now <= 4500; now += 100) {
+            st = t.update(0.0, now);
+        }
+        assertEquals(AudioLevel.Level.TOO_QUIET, st);
+        // Speaking again (clearly above the floor) returns to Listening.
+        for (long now = 4600; now <= 5400; now += 100) {
+            st = t.update(6.5, now);
+        }
+        assertEquals(AudioLevel.Level.LISTENING, st);
+    }
+
+    @Test
+    public void trackerConstantLoudRoomIsNoisy() {
+        AudioLevel.Tracker t = new AudioLevel.Tracker(true);
+        AudioLevel.Level st = AudioLevel.Level.LISTENING;
+        for (long now = 0; now <= 3000; now += 100) {
+            st = t.update(-18.0, now);
+        }
+        assertEquals(AudioLevel.Level.NOISY, st);
+    }
+
+    @Test
+    public void segmentBarAndPromptWithBar() {
+        assertEquals(5, AudioLevel.segmentBar(3).length());
+        assertTrue(AudioLevel.prompt(AudioLevel.Level.TOO_QUIET, 2).contains("hold the phone closer"));
+        assertTrue(AudioLevel.prompt(AudioLevel.Level.LISTENING, 5).startsWith("Listening"));
+    }
 }
