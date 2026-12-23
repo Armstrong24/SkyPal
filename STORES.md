@@ -6,10 +6,10 @@ SkyPal is free for users. These stores cost no money to join. Do not pay for Goo
 
 | Store | Cost | File | Notes |
 | --- | --- | --- | --- |
-| Samsung Galaxy Store | Free | `SkyPal-v2.11.apk` | Needs a Samsung account. Good for Galaxy phones. |
-| Huawei AppGallery | Free | `SkyPal-v2.11.apk` | Needs a Huawei developer account. Good for Huawei phones. |
-| F-Droid | Free | Source code | Open source apps only. SkyPal has no license file yet. Add an open-source license (for example MIT) before you submit. |
-| Own site (this repo) | Free | `SkyPal-v2.11.apk` | Live now. Use it in every store listing as the web link. |
+| Samsung Galaxy Store | Free | `SkyPal-v2.13-debug.apk` | Needs a Samsung account. Good for Galaxy phones. |
+| Huawei AppGallery | Free | `SkyPal-v2.13-debug.apk` | Needs a Huawei developer account. Good for Huawei phones. |
+| F-Droid | Free | Source code | Open source apps only. SkyPal ships an MIT LICENSE file in the repo root. |
+| Own site (this repo) | Free | `SkyPal-v2.13-debug.apk` | Live now. Use it in every store listing as the web link. |
 
 Stores that cost money or are not a good fit now:
 
@@ -50,7 +50,7 @@ SkyPal can:
 - Read the screen, tap and type with the screen control service
 - Show a pearl pointer with a short step label for each screen action
 - Cancel a running task at once with the red Stop button
-- Use voice with the offline model or a free Groq Whisper key for many English accents
+- Use voice in English (India) by default, with retries in noisy rooms and an optional free Groq Whisper key (your own key) as fallback
 - Say "Hey SkyPal" to start talking
 
 Phone actions run on the phone with no API key. Your keys stay on the phone. The app has no ads and no tracking.

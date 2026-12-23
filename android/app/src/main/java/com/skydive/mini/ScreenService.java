@@ -39,6 +39,9 @@ public class ScreenService extends AccessibilityService {
 
     private static ScreenService instance;
     private Handler mainHandler;
+    /** Last screen text snapshot, reused briefly within one step (2.13). */
+    private static volatile String cachedScreenText;
+    private static volatile long cachedScreenTextAtMs;
     private static int screenWidth = 1080;
     private static int screenHeight = 1920;
 
@@ -145,6 +148,51 @@ public class ScreenService extends AccessibilityService {
             return sb.toString().trim();
         } catch (Exception e) {
             return "Could not read the screen: " + e.getMessage();
+        }
+    }
+
+    /**
+     * Screen text with a short-lived cache. Brain steps read the screen right
+     * after an action; reusing the snapshot for a few hundred ms avoids a
+     * second tree walk, while maxAgeMs <= 0 always takes a fresh snapshot.
+     */
+    public static String getScreenTextCached(long maxAgeMs) {
+        String cached = cachedScreenText;
+        if (maxAgeMs > 0 && cached != null
+                && SystemClock.uptimeMillis() - cachedScreenTextAtMs <= maxAgeMs) {
+            return cached;
+        }
+        String fresh = getScreenText();
+        cachedScreenText = fresh;
+        cachedScreenTextAtMs = SystemClock.uptimeMillis();
+        return fresh;
+    }
+
+    /**
+     * Polls until the visible screen text changes from right now, or the
+     * timeout passes. Replaces fixed sleeps after taps: fast apps continue
+     * at once, slow ones still get the full budget. Returns true on change.
+     */
+    public static boolean waitForScreenChange(long timeoutMs) {
+        if (instance == null) {
+            return false;
+        }
+        String baseline = getScreenTextCached(0);
+        long end = SystemClock.uptimeMillis() + Math.max(0L, timeoutMs);
+        while (true) {
+            String now = getScreenTextCached(0);
+            if (now == null ? baseline != null : !now.equals(baseline)) {
+                return true;
+            }
+            if (SystemClock.uptimeMillis() >= end) {
+                return false;
+            }
+            try {
+                Thread.sleep(80L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
         }
     }
 
@@ -933,10 +981,9 @@ public class ScreenService extends AccessibilityService {
             return false;
         }
         boolean ok = s.performGlobalAction(GLOBAL_ACTION_BACK);
-        try {
-            Thread.sleep(400L);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+        if (ok) {
+            // Poll for the search box instead of one fixed sleep.
+            waitForEditable(600L);
         }
         return ok;
     }

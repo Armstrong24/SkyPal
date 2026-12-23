@@ -17,8 +17,8 @@ android {
         applicationId "com.skydive.mini"
         minSdk 26
         targetSdk 36
-        versionCode 23
-        versionName "2.12"
+        versionCode 24
+        versionName "2.13"
 
         ndk {
             // 64-bit only: almost all phones from 2017 and newer are arm64. This cuts the APK by about 26 MB.

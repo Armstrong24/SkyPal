@@ -217,6 +217,21 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPrompt(String prompt) {
+                if (listening && prompt != null && !prompt.isEmpty()) {
+                    setStatus(prompt);
+                }
+            }
+
+            @Override
+            public void onVoiceLevel(String prompt) {
+                if (listening && (lastPartial == null || lastPartial.isEmpty())
+                        && prompt != null && !prompt.isEmpty()) {
+                    setStatus(prompt);
+                }
+            }
+
+            @Override
             public void onPartial(String text) {
                 if (!listening || text == null || text.isEmpty()) {
                     return;

@@ -11,6 +11,7 @@ import android.speech.SpeechRecognizer;
 import android.util.Log;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -24,6 +25,14 @@ import java.util.Locale;
  * reports a network/server error and the user has saved a Groq key, recording
  * is handed to {@link CloudStt} (Groq Whisper). Keys stay on the device and
  * are entered by the user in Settings (BYOK); none are bundled with the app.
+ *
+ * Noisy-room handling (2.13): on no-match / speech-timeout the recogniser is
+ * retried once per locale (saved language first, then en-US, then en-IN)
+ * with a "did not catch that" prompt, and the best-scoring transcript is
+ * picked with the recogniser confidence scores when the phone provides them. The mic RMS level is reported so the UI can
+ * show Listening / Noisy / Too quiet. Note: the device recogniser cannot take
+ * our processed AudioRecord audio, so noise suppression there is limited to
+ * the phone's own front-end; the processed PCM/WAV path feeds Whisper only.
  *
  * Listener contract matches the previous offline engine: one-shot commands,
  * wake-word sessions ("Hey SkyPal"), partial results, stop and cancel.
@@ -43,12 +52,23 @@ public final class DeviceStt {
 
         default void onWake(String command) {
         }
+
+        /** Reprompt (e.g. after a failed noisy attempt) - same audience as onPartial. */
+        default void onPrompt(String prompt) {
+        }
+
+        /** Mic level changed: AudioLevel.prompt(...) text for the UI. */
+        default void onVoiceLevel(String prompt) {
+        }
     }
 
     private static final String TAG = "DeviceStt";
     private static final long WAKE_RESTART_DELAY_MS = 900;
     private static final long FOCUS_RESTART_DELAY_MS = 300;
     private static final long STOP_FINISH_DELAY_MS = 700;
+    private static final long RETRY_DELAY_MS = 350;
+    /** One reprompt per locale attempt (2 locales => up to 3 tries total). */
+    static final int MAX_NO_MATCH_ATTEMPTS = 3;
 
     private static final String[] WAKE_PHRASES = {
             "hey sky pal", "hey skypal",
@@ -74,6 +94,10 @@ public final class DeviceStt {
     private volatile boolean cancelRequested = false;
     private volatile boolean sessionLive = false;
     private volatile boolean suppressNextError = false;
+    private volatile List<String> localeAttempts;
+    private volatile int localeAttemptIndex = 0;
+    private volatile int noMatchAttempts = 0;
+    private volatile String lastLevelPrompt = "";
 
     private final Runnable wakeRestart = () -> {
         synchronized (lock) {
@@ -133,6 +157,10 @@ public final class DeviceStt {
             stopRequested = false;
             cancelRequested = false;
             active = true;
+            localeAttempts = localeAttempts(resolveLanguageTag());
+            localeAttemptIndex = 0;
+            noMatchAttempts = 0;
+            lastLevelPrompt = "";
         }
         main.post(this::startSession);
     }
@@ -273,7 +301,7 @@ public final class DeviceStt {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, resolveLanguageTag());
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, currentLocale());
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
         intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
@@ -295,6 +323,79 @@ public final class DeviceStt {
      * User choice wins; an empty choice means the phone language; the final
      * fallback is English (India), SkyPal's default accent.
      */
+    private String currentLocale() {
+        List<String> attempts = localeAttempts;
+        if (attempts == null || attempts.isEmpty()) {
+            return resolveLanguageTag();
+        }
+        int i = Math.min(Math.max(0, localeAttemptIndex), attempts.size() - 1);
+        return attempts.get(i);
+    }
+
+    /**
+     * Locales to try, in order: the resolved language first, then en-US,
+     * then en-IN (deduped). The default is en-IN, so Indian English gets the
+     * first try and en-US is the fallback; a saved non-English choice still
+     * goes first, with English as backup.
+     */
+    static List<String> localeAttempts(String primary) {
+        List<String> out = new ArrayList<>();
+        String first = (primary == null || primary.trim().isEmpty()) ? "en-IN" : primary.trim();
+        addIfNew(out, first);
+        addIfNew(out, "en-US");
+        addIfNew(out, "en-IN");
+        return out;
+    }
+
+    private static void addIfNew(List<String> out, String tag) {
+        if (tag != null && !tag.isEmpty() && !out.contains(tag)) {
+            out.add(tag);
+        }
+    }
+
+    /** True while one more no-match reprompt is allowed. */
+    static boolean shouldRetryNoMatch(int attemptsDone, int maxAttempts) {
+        return attemptsDone < maxAttempts;
+    }
+
+    /**
+     * Pick the transcript to use: the highest-confidence non-blank result
+     * when the recogniser gave confidences worth trusting, otherwise the
+     * first non-blank result (the recogniser's own ranking).
+     */
+    static String pickBest(List<String> results, float[] confidences) {
+        if (results == null || results.isEmpty()) {
+            return "";
+        }
+        int bestIdx = -1;
+        float bestConf = -1f;
+        for (int i = 0; i < results.size(); i++) {
+            String t = results.get(i);
+            if (t == null || t.trim().isEmpty()) {
+                continue;
+            }
+            if (bestIdx < 0) {
+                bestIdx = i;
+            }
+            if (confidences != null && i < confidences.length && confidences[i] > bestConf) {
+                bestConf = confidences[i];
+                bestIdx = i;
+            }
+        }
+        if (bestIdx < 0) {
+            return "";
+        }
+        if (confidences != null && confidences.length > 0 && bestConf >= 0.35f) {
+            return results.get(bestIdx).trim();
+        }
+        for (String t : results) {
+            if (t != null && !t.trim().isEmpty()) {
+                return t.trim();
+            }
+        }
+        return "";
+    }
+
     static String resolveLanguageTag(String saved, String deviceTag) {
         if (saved != null && !saved.trim().isEmpty()) {
             return saved.trim();
@@ -320,6 +421,18 @@ public final class DeviceStt {
 
         @Override
         public void onRmsChanged(float rmsdB) {
+            if (!active || cancelRequested || wakeMode) {
+                return;
+            }
+            String prompt = AudioLevel.prompt(AudioLevel.classifyDb(rmsdB));
+            if (prompt.equals(lastLevelPrompt)) {
+                return;
+            }
+            lastLevelPrompt = prompt;
+            Listener l = listener;
+            if (l != null) {
+                l.onVoiceLevel(prompt);
+            }
         }
 
         @Override
@@ -379,6 +492,8 @@ public final class DeviceStt {
         if (!wake) {
             synchronized (lock) {
                 active = false;
+                noMatchAttempts = 0;
+                localeAttemptIndex = 0;
             }
             if (clean.isEmpty()) {
                 if (stop) {
@@ -446,12 +561,35 @@ public final class DeviceStt {
             if (suppress) {
                 return;
             }
-            if (wake && (error == SpeechRecognizer.ERROR_NO_MATCH
-                    || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                    || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY)) {
-                // Keep listening for the wake phrase after a short pause.
+            boolean noMatch = error == SpeechRecognizer.ERROR_NO_MATCH
+                    || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT;
+            if (wake && (noMatch || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY)) {
+                // Keep listening for the wake phrase after a short pause;
+                // cycle locales so a noisy room gets a second accent try.
+                if (noMatch && localeAttempts != null && !localeAttempts.isEmpty()) {
+                    localeAttemptIndex = (localeAttemptIndex + 1) % localeAttempts.size();
+                }
                 main.removeCallbacks(wakeRestart);
                 main.postDelayed(wakeRestart, WAKE_RESTART_DELAY_MS);
+                return;
+            }
+            if (!wake && noMatch && !stopRequested
+                    && shouldRetryNoMatch(noMatchAttempts, MAX_NO_MATCH_ATTEMPTS)) {
+                // Noisy-room retry: next locale, or same locale once more,
+                // with a clearer prompt instead of giving up at once.
+                noMatchAttempts++;
+                if (localeAttempts != null && localeAttemptIndex + 1 < localeAttempts.size()) {
+                    localeAttemptIndex++;
+                }
+                active = true;
+                main.post(() -> {
+                    Listener cb = listener;
+                    if (cb != null && !cancelRequested) {
+                        cb.onPrompt("I did not catch that - hold the phone closer and try again.");
+                    }
+                });
+                main.removeCallbacks(focusRestart);
+                main.postDelayed(focusRestart, RETRY_DELAY_MS);
                 return;
             }
             active = false;
@@ -459,11 +597,8 @@ public final class DeviceStt {
         if (l == null) {
             return;
         }
-        if (!wake && error == SpeechRecognizer.ERROR_NO_MATCH) {
-            l.onFinal("");
-            return;
-        }
-        if (!wake && error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+        if (!wake && (error == SpeechRecognizer.ERROR_NO_MATCH
+                || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) {
             l.onFinal("");
             return;
         }
@@ -518,6 +653,14 @@ public final class DeviceStt {
             }
 
             @Override
+            public void onVoiceLevel(String prompt) {
+                Listener cb = listener;
+                if (cb != null && !cancelRequested) {
+                    cb.onVoiceLevel(prompt);
+                }
+            }
+
+            @Override
             public void onTranscribed(String text) {
                 synchronized (lock) {
                     cloudStt = null;
@@ -564,12 +707,22 @@ public final class DeviceStt {
         if (results == null) {
             return "";
         }
-        ArrayList extras = results.getStringArrayList(RecognizerIntent.EXTRA_RESULTS);
+        ArrayList<String> extras = results.getStringArrayList(RecognizerIntent.EXTRA_RESULTS);
         if (extras == null || extras.isEmpty()) {
             return "";
         }
-        Object first = extras.get(0);
-        return first == null ? "" : first.toString().trim();
+        float[] confidences = null;
+        try {
+            // SpeechRecognizer returns scores under EXTRA_CONFIDENCE_SCORES
+            // ("confidence"); try the legacy key too. Absent on many phones,
+            // in which case pickBest keeps the recogniser's own ranking.
+            confidences = results.getFloatArray(RecognizerIntent.EXTRA_CONFIDENCE_SCORES);
+            if (confidences == null) {
+                confidences = results.getFloatArray("confidence");
+            }
+        } catch (Exception ignore) {
+        }
+        return pickBest(extras, confidences);
     }
 
     private static String errorMessage(int error) {

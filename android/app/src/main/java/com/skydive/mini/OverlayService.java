@@ -585,6 +585,22 @@ public class OverlayService extends Service {
         }
 
         @Override
+        public void onPrompt(String prompt) {
+            if (listening && prompt != null && !prompt.isEmpty()) {
+                showPill(prompt, 0);
+            }
+        }
+
+        @Override
+        public void onVoiceLevel(String prompt) {
+            // Show level state only while no partial transcript is on show.
+            if (listening && (lastPartial == null || lastPartial.isEmpty())
+                    && prompt != null && !prompt.isEmpty()) {
+                showPill(prompt, 0);
+            }
+        }
+
+        @Override
         public void onPartial(String text) {
             if (!listening || text == null || text.isEmpty()) {
                 return;

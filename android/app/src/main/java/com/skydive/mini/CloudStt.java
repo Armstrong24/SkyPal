@@ -18,6 +18,11 @@ import java.net.URL;
  * Optional cloud speech-to-text using Groq Whisper. It records audio locally, then uploads
  * it to the Groq Whisper endpoint and returns the transcript. This avoids the phone's
  * built-in speech service, which often fails with "needs network" or background noise.
+ *
+ * The recorder prefers {@link ProcessedAudioRecorder} (16 kHz WAV with echo
+ * cancellation, gain control, noise suppression and voice-activity ending)
+ * when the user has saved their own Groq key (BYOK; no key is bundled). If
+ * that front-end cannot start, MediaRecorder AAC is used as before.
  */
 public class CloudStt {
 
@@ -25,6 +30,10 @@ public class CloudStt {
         void onReady();
         void onTranscribed(String text);
         void onError(String message);
+
+        /** Mic level state for the UI, e.g. AudioLevel.prompt(...) text. */
+        default void onVoiceLevel(String prompt) {
+        }
     }
 
     private static final String TAG = "CloudStt";
@@ -35,6 +44,7 @@ public class CloudStt {
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private MediaRecorder recorder;
+    private ProcessedAudioRecorder processed;
     private File audioFile;
     private boolean recording = false;
     private Listener activeListener;
@@ -63,6 +73,66 @@ public class CloudStt {
             return;
         }
         activeListener = listener;
+        // Preferred path: processed WAV through AudioRecord + platform effects.
+        processed = new ProcessedAudioRecorder();
+        File wav = new File(ctx.getCacheDir(), "skydive_stt.wav");
+        final boolean[] started = {false};
+        processed.start(wav, new ProcessedAudioRecorder.Listener() {
+            @Override
+            public void onReady() {
+                started[0] = true;
+                audioFile = wav;
+                recording = true;
+                listener.onReady();
+                scheduleAutoStop();
+            }
+
+            @Override
+            public void onLevel(double rms, AudioLevel.Level level) {
+                listener.onVoiceLevel(AudioLevel.prompt(level));
+            }
+
+            @Override
+            public void onAutoStop() {
+                main.post(() -> {
+                    if (recording) {
+                        stopAndTranscribe();
+                    }
+                });
+            }
+
+            @Override
+            public void onError(String message) {
+                if (!started[0]) {
+                    // Processed front-end unavailable: MediaRecorder fallback.
+                    processed = null;
+                    startMediaRecorder(listener);
+                } else {
+                    recording = false;
+                    listener.onError(message);
+                }
+            }
+        });
+        if (!processed.isRecording() && !started[0]) {
+            // createRecord() failed synchronously inside start(); its
+            // onError above normally fires, this is only a safety net.
+            if (processed != null) {
+                processed = null;
+                startMediaRecorder(listener);
+            }
+        }
+    }
+
+    private void scheduleAutoStop() {
+        autoStop = () -> {
+            if (recording) {
+                stopAndTranscribe();
+            }
+        };
+        main.postDelayed(autoStop, MAX_RECORD_MS);
+    }
+
+    private void startMediaRecorder(Listener listener) {
         try {
             audioFile = new File(ctx.getCacheDir(), "skydive_stt.m4a");
             if (audioFile.exists()) {
@@ -77,12 +147,7 @@ public class CloudStt {
             recorder.start();
             recording = true;
             listener.onReady();
-            autoStop = () -> {
-                if (recording) {
-                    stopAndTranscribe();
-                }
-            };
-            main.postDelayed(autoStop, MAX_RECORD_MS);
+            scheduleAutoStop();
         } catch (Exception e) {
             recording = false;
             cleanupRecorder();
@@ -140,6 +205,13 @@ public class CloudStt {
     }
 
     private void cleanupRecorder() {
+        if (processed != null) {
+            try {
+                processed.stop();
+            } catch (Exception ignore) {
+            }
+            processed = null;
+        }
         if (recorder != null) {
             try {
                 recorder.stop();
@@ -183,9 +255,11 @@ public class CloudStt {
             }
 
             // file field
+            boolean wav = f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".wav");
             out.writeBytes("--" + boundary + "\r\n");
-            out.writeBytes("Content-Disposition: form-data; name=\"file\"; filename=\"speech.m4a\"\r\n");
-            out.writeBytes("Content-Type: audio/mp4\r\n\r\n");
+            out.writeBytes("Content-Disposition: form-data; name=\"file\"; filename=\""
+                    + (wav ? "speech.wav" : "speech.m4a") + "\"\r\n");
+            out.writeBytes("Content-Type: " + (wav ? "audio/wav" : "audio/mp4") + "\r\n\r\n");
             FileInputStream fis = new FileInputStream(f);
             byte[] buf = new byte[8192];
             int n;

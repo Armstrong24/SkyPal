@@ -25,6 +25,14 @@ public class Brain {
     /** The AI can think for 12 seconds at most for each step. After that, the step fails fast. */
     public static final long THINK_MS = 12000L;
 
+    /**
+     * Hard step budget for one cloud command. The run is cancellable at any
+     * point through cancel() (generation + ActionExecutor flag + the red
+     * Stop button in the overlay); local fast-path commands run first in
+     * executeCommand and never reach this loop.
+     */
+    public static final int MAX_STEPS = 12;
+
     private static final String SYSTEM_PROMPT =
             "You are SkyPal, a fast voice agent that controls an Android phone for the user. "
                     + "Replies are spoken. Keep them to one short sentence of plain text. No markdown. "
@@ -32,7 +40,7 @@ public class Brain {
                     + "Work out the whole task and finish it with tools. "
                     + "Ask a question only when a detail is truly missing or the user must pay, send or confirm something private. "
                     + "Never say an action worked unless a tool result says so. Use the fewest tool calls. Run tools one by one in order. "
-                    + "After a tap or open, call read_screen before the next tap. Use wait only when an app is still loading. "
+                    + "After a tap or open, call read_screen before the next tap (it reuses a snapshot within the step and poll-waits for screen changes, so no fixed sleeps). Use wait only when an app is still loading. "
                     + "Do not call read_screen twice in a row with no action between them. Keep the last screen text in mind. "
                     + "Safety: never tap Send, Submit, Pay, Buy, Order, Confirm, Delete or Post buttons on your own. "
                     + "Fill forms with fill_form, then stop and tell the user the form is ready to send. "
@@ -183,7 +191,7 @@ public class Brain {
 
         String finalReply = null;
         boolean ranTools = false;
-        for (int step = 0; step < 12; step++) {
+        for (int step = 0; step < MAX_STEPS; step++) {
             if (cancelled(runId)) {
                 return null;
             }

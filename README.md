@@ -295,3 +295,82 @@ apk-site/                      Download page deploy files (worker, manifest, ass
 ## License
 
 No license file is added yet. All rights reserved by the author.
+
+---
+
+## 2.13 — noisy rooms, faster actions, research notes (Dec 2026)
+
+### What changed vs 2.12
+
+- **Noisy-background voice.** The device recogniser (English (India) by default) now
+  reports a live mic level — `Listening`, `Noisy`, or `Too quiet` with a fix-it hint —
+  in the floating pill and status line. On no-match / speech-timeout it retries with the
+  next locale (saved language, then `en-US`, then `en-IN`) and a clearer prompt instead
+  of giving up silently, and it picks the best transcript by recogniser confidence.
+- **Processed audio for the Whisper fallback.** When you have saved your own Groq key,
+  `CloudStt` records 16 kHz mono WAV through `AudioRecord` (VOICE_COMMUNICATION first,
+  plain mic as fallback) with platform echo cancellation, automatic gain and noise
+  suppression enabled where the phone offers them, energy voice-activity ending, and
+  level metering. If that front-end cannot start, the old MediaRecorder AAC path is used.
+  Note the honest limit: Android's device SpeechRecognizer cannot accept our processed
+  audio, so the device path relies on the level meter + retries; tap-to-talk remains the
+  reliable fallback in very loud rooms.
+- **Faster, verified actions.** Fixed sleeps after taps are replaced by polling for a
+  screen change (short interval, capped timeout) in the WhatsApp contact loop, app
+  search, calculator and tap-retry paths; `read_screen` reuses a snapshot for 400 ms
+  within a step; a failed tap gets one fresh-tree retry after a short poll. Remaining
+  `Thread.sleep` calls are only the poll intervals themselves. Multi-step cloud runs
+  keep a hard 12-step budget (`Brain.MAX_STEPS`) on top of the existing cancellable run
+  (red Stop button). Local fast-path commands still run before any AI call.
+- **Sellable polish.** Added `LICENSE` (MIT). See privacy, key and signing notes below.
+
+### Research notes — other Skydive-style builds checked
+
+| Repo | Adopted for SkyPal | Rejected / not adopted |
+| --- | --- | --- |
+| dimivelev/droiddive-android | AudioRecord with VOICE_COMMUNICATION + mic fallback, best-effort echo/noise effects by session id, bounded stop | Gemini Live streaming as the core path |
+| omarourrami0-droid/skypilot-android | AEC + AGC + NS "enable if available", risky-button confirmation floor ideas | Shell tools, trust-dial complexity, multi-provider live stack |
+| colonelpanic8/freefall | Bounded retry thinking for failed audio (no infinite restart loops) | Rust/WebRTC PC-relay architecture |
+| nawalmnit/SkyPilot | Step budget, cancellable run, confirmation + password-field pauses, step logs | Kotlin/Compose rewrite |
+| Whom001x/Skydive-Android | Stop-anytime and idle status clarity | Remote screen-share relay model |
+| kisara115522/Skydive-Mobile (iOS) | Pairing/privacy clarity thinking | Mac companion over LAN/Tailscale |
+| manuelpaulo/awesome-skydive-alternatives | Inventory source for the list above | — (no code patterns) |
+
+SkyPal stays a single on-phone Java app: gestures only ever run after the user invokes
+the assistant with the accessibility service on, and the dangerous-tap guard
+(Send/Pay/Delete/… left for the user) is unchanged.
+
+### Privacy model
+
+- Voice commands are recognised **on the phone** by Android's speech service by default.
+- Audio leaves the device **only** in the Whisper fallback, only when the device
+  recogniser cannot help, and only to Groq with **your own** API key.
+- Text commands go to the AI provider whose key **you** paste in Settings (BYOK).
+  No shared or bundled key ships in the app or this repo.
+- Screen reading happens only while a command runs, in the accessibility service.
+
+### Keys (BYOK)
+
+Open Settings and paste a free-tier key (Groq works well for speech and chat). Keys are
+stored encrypted on the phone (KeyVault fails closed — saved keys from older builds may
+need one re-entry). Never commit a key to GitHub; a leaked key must be revoked in the
+provider console.
+
+### Release signing (so updates install cleanly)
+
+Debug APKs (like the downloadable `SkyPal-v2.13-debug.apk`) are signed with the debug
+key: install them fresh (uninstall any release-signed build first). For a sellable
+release, create your own keystore once, keep it secret and backed up, put a
+`keystore.properties` next to `android/` (see `android/app/build.gradle` — it is
+git-ignored), then build the release variant. Use the **same** keystore for every
+future update and every store; losing it means users must uninstall to change keys.
+
+### Store-readiness checklist (not approval — a checklist)
+
+- [ ] MIT `LICENSE` present (done, 2.13)
+- [ ] Privacy policy hosted and linked (mic/speech, screen control, third-party AI)
+- [ ] Permission justifications ready (mic, overlay, accessibility, notifications)
+- [ ] Release-signed AAB/APK built with your keystore; versionCode bumped per release
+- [ ] Data-safety / AI-use declarations filled per store rules
+- [ ] On-device test pass on a real phone in a noisy room (en-IN speech, wake word,
+      taps across your top apps) — automated unit tests cannot prove this

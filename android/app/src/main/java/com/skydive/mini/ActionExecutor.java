@@ -216,6 +216,30 @@ public class ActionExecutor {
         }
     }
 
+    /**
+     * Tap, then verify: if the first tap reports the item missing, poll
+     * briefly for the page to settle and retry once on a fresh tree before
+     * giving up. Dangerous-label guard stays in the caller.
+     */
+    private String tapTextVerified(String q) {
+        String r = ScreenService.clickText(q);
+        if (isCancelled()) {
+            return "Stopped.";
+        }
+        String low = r == null ? "" : r.toLowerCase(Locale.ROOT);
+        if (low.startsWith("could not find") || low.startsWith("could not tap")) {
+            ScreenService.waitForScreenChange(700);
+            if (isCancelled()) {
+                return "Stopped.";
+            }
+            String retry = ScreenService.clickText(q);
+            if (retry != null && retry.toLowerCase(Locale.ROOT).startsWith("tapped")) {
+                return retry;
+            }
+        }
+        return r;
+    }
+
     private String run(String name, JSONObject a) {
         if (isCancelled()) {
             return "Stopped.";
@@ -245,7 +269,7 @@ public class ActionExecutor {
                 case "open_settings":
                     return openSettings(a.optString("section"));
                 case "read_screen": {
-                    String s = ScreenService.getScreenText();
+                    String s = ScreenService.getScreenTextCached(400);
                     return s == null ? ScreenService.OFF_MSG : s;
                 }
                 case "tap_text": {
@@ -253,7 +277,7 @@ public class ActionExecutor {
                     if (isDangerousTap(q) && !a.optBoolean("allow_dangerous", false)) {
                         return "I did not tap \"" + q + "\". Send, submit, pay, buy, order, confirm, delete and post buttons are left for you to tap.";
                     }
-                    return ScreenService.clickText(q);
+                    return tapTextVerified(q);
                 }
                 case "type_text": {
                     String field = a.optString("field", "");
@@ -692,12 +716,8 @@ public class ActionExecutor {
             if (tapContact.toLowerCase(Locale.ROOT).startsWith("tapped")) {
                 break;
             }
-            try {
-                Thread.sleep(220);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return "Stopped.";
-            }
+            // Poll: results often appear well before 220ms.
+            ScreenService.waitForScreenChange(220);
         }
         if (!tapContact.toLowerCase(Locale.ROOT).startsWith("tapped")) {
             return "I opened WhatsApp, but I could not find " + c + ". Check the name and try again.";
@@ -797,12 +817,7 @@ public class ActionExecutor {
                     boxReady = ScreenService.waitForEditable(1200);
                 }
                 if (!boxReady) {
-                    try {
-                        Thread.sleep(150);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        return "Stopped.";
-                    }
+                    ScreenService.waitForScreenChange(150);
                 }
             }
             if (!boxReady) {
@@ -904,10 +919,7 @@ public class ActionExecutor {
         if (isCancelled()) {
             return "Stopped.";
         }
-        try {
-            Thread.sleep(90);
-        } catch (InterruptedException ignore) {
-        }
+        ScreenService.waitForScreenChange(250);
         return "I typed " + prettyMath(expr) + " in the calculator.";
     }
 
@@ -919,12 +931,7 @@ public class ActionExecutor {
             if (ScreenService.tapAny(aliases)) {
                 return true;
             }
-            try {
-                Thread.sleep(150);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return false;
-            }
+            ScreenService.waitForScreenChange(150);
         }
         return false;
     }
