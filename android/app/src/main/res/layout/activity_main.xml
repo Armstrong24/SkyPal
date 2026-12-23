@@ -8,7 +8,7 @@
     android:paddingLeft="18dp"
     android:paddingTop="12dp"
     android:paddingRight="18dp"
-    android:paddingBottom="8dp">
+    android:paddingBottom="12dp">
 
     <!-- Top bar: brand, history and settings -->
     <LinearLayout
@@ -51,8 +51,8 @@
 
         <ImageButton
             android:id="@+id/btnHistory"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginRight="8dp"
             android:background="@drawable/bg_icon_btn"
             android:contentDescription="Recent commands"
@@ -62,8 +62,8 @@
 
         <ImageButton
             android:id="@+id/btnSettings"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@drawable/bg_icon_btn"
             android:contentDescription="Settings"
             android:padding="10dp"
@@ -201,9 +201,9 @@
                         android:focusable="true"
                         android:fontFamily="sans-serif-medium"
                         android:paddingLeft="13dp"
-                        android:paddingTop="8dp"
+                        android:paddingTop="12dp"
                         android:paddingRight="13dp"
-                        android:paddingBottom="8dp"
+                        android:paddingBottom="12dp"
                         android:text="Search in Amazon"
                         android:textColor="@color/text"
                         android:textSize="12sp" />
@@ -218,9 +218,9 @@
                         android:focusable="true"
                         android:fontFamily="sans-serif-medium"
                         android:paddingLeft="13dp"
-                        android:paddingTop="8dp"
+                        android:paddingTop="12dp"
                         android:paddingRight="13dp"
-                        android:paddingBottom="8dp"
+                        android:paddingBottom="12dp"
                         android:text="12 × 8 in Calculator"
                         android:textColor="@color/text"
                         android:textSize="12sp" />
@@ -235,9 +235,9 @@
                         android:focusable="true"
                         android:fontFamily="sans-serif-medium"
                         android:paddingLeft="13dp"
-                        android:paddingTop="8dp"
+                        android:paddingTop="12dp"
                         android:paddingRight="13dp"
-                        android:paddingBottom="8dp"
+                        android:paddingBottom="12dp"
                         android:text="Search YouTube"
                         android:textColor="@color/text"
                         android:textSize="12sp" />
@@ -252,9 +252,9 @@
                         android:focusable="true"
                         android:fontFamily="sans-serif-medium"
                         android:paddingLeft="13dp"
-                        android:paddingTop="8dp"
+                        android:paddingTop="12dp"
                         android:paddingRight="13dp"
-                        android:paddingBottom="8dp"
+                        android:paddingBottom="12dp"
                         android:text="Timer 5 min"
                         android:textColor="@color/text"
                         android:textSize="12sp" />
@@ -269,9 +269,9 @@
                         android:focusable="true"
                         android:fontFamily="sans-serif-medium"
                         android:paddingLeft="13dp"
-                        android:paddingTop="8dp"
+                        android:paddingTop="12dp"
                         android:paddingRight="13dp"
-                        android:paddingBottom="8dp"
+                        android:paddingBottom="12dp"
                         android:text="Open WhatsApp"
                         android:textColor="@color/text"
                         android:textSize="12sp" />
@@ -311,8 +311,8 @@
 
         <ImageButton
             android:id="@+id/btnSend"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@drawable/bg_send"
             android:contentDescription="Send"
             android:padding="11dp"

@@ -17,8 +17,8 @@ android {
         applicationId "com.skydive.mini"
         minSdk 26
         targetSdk 36
-        versionCode 22
-        versionName "2.11"
+        versionCode 23
+        versionName "2.12"
 
         ndk {
             // 64-bit only: almost all phones from 2017 and newer are arm64. This cuts the APK by about 26 MB.
@@ -60,7 +60,7 @@ android {
 }
 
 dependencies {
-    // Offline speech: streaming Zipformer ASR and Silero VAD.
-    implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.4'
-    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.0.21'
+    // No runtime dependencies: speech uses the phone's built-in recogniser
+    // (with optional Groq Whisper fallback), so the APK stays small.
+    testImplementation 'junit:junit:4.13.2'
 }

@@ -220,7 +220,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="SkyPal uses Groq Whisper for speech when you add a free Groq key here or use a Groq key as your AI key. Whisper understands many English accents, including Indian, British and American. Without a Groq key, SkyPal uses the built-in offline English model. Say &quot;Hey SkyPal&quot; to start talking. This speech key is encrypted and hidden too."
+            android:text="SkyPal listens with your phone’s built-in voice recogniser in the language below (English (India) by default), which handles Indian English accents well. If that recogniser is unavailable or cannot reach its service, SkyPal falls back to Groq Whisper when you add a free Groq key here or use a Groq key as your AI key. Say &quot;Hey SkyPal&quot; to start talking. This speech key is encrypted and hidden too."
             android:textColor="@color/muted"
             android:textSize="13sp" />
 
@@ -250,7 +250,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:text="No speech key saved. This is optional; the offline voice model is used without it."
+            android:text="No speech key saved. This is optional — your phone’s voice recogniser handles speech without a key."
             android:textColor="@color/muted"
             android:textSize="12sp" />
 

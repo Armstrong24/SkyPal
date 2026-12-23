@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     private Prefs prefs;
     private Brain brain;
     private ActionExecutor executor;
-    private OfflineStt offlineStt;
+    private DeviceStt deviceStt;
 
     private LinearLayout transcript;
     private ScrollView scroll;
@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
         prefs = new Prefs(this);
         executor = new ActionExecutor(this);
         brain = new Brain(this, prefs, executor);
-        offlineStt = new OfflineStt(this);
+        deviceStt = new DeviceStt(this);
 
         transcript = findViewById(R.id.transcript);
         scroll = findViewById(R.id.scroll);
@@ -207,8 +207,8 @@ public class MainActivity extends Activity {
         listening = true;
         lastPartial = "";
         btnMic.setMode(BotOrbView.MODE_LISTEN);
-        setStatus("Starting offline speech…");
-        offlineStt.start(new OfflineStt.Listener() {
+        setStatus("Starting voice input…");
+        deviceStt.start(new DeviceStt.Listener() {
             @Override
             public void onReady() {
                 if (listening) {
@@ -248,22 +248,22 @@ public class MainActivity extends Activity {
             public void onError(String message) {
                 resetListening();
                 lastPartial = "";
-                setStatus(message == null ? "Offline speech could not start. Tap the mic and try again." : message);
+                setStatus(message == null ? "Voice input could not start. Tap the mic and try again." : message);
             }
         });
     }
 
     private void stopListening() {
-        if (offlineStt.isActive()) {
+        if (deviceStt.isActive()) {
             setStatus("Stopping…");
-            offlineStt.stop();
+            deviceStt.stop();
         } else {
             resetListening();
         }
     }
 
     private void cancelListening() {
-        offlineStt.cancel();
+        deviceStt.cancel();
         resetListening();
         lastPartial = "";
     }
@@ -552,9 +552,9 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (offlineStt != null) {
-            offlineStt.cancel();
-            offlineStt.release();
+        if (deviceStt != null) {
+            deviceStt.cancel();
+            deviceStt.release();
         }
         if (tts != null) {
             try {

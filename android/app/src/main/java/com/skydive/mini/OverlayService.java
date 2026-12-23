@@ -55,7 +55,7 @@ public class OverlayService extends Service {
     private Prefs prefs;
     private Brain brain;
     private ActionExecutor executor;
-    private OfflineStt offlineStt;
+    private DeviceStt deviceStt;
 
     private WindowManager wm;
     private WindowManager.LayoutParams params;
@@ -96,8 +96,8 @@ public class OverlayService extends Service {
         prefs = new Prefs(this);
         executor = new ActionExecutor(this);
         brain = new Brain(this, prefs, executor);
-        offlineStt = new OfflineStt(this);
-        offlineStt.prepare();
+        deviceStt = new DeviceStt(this);
+        deviceStt.prepare();
         wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         startInForeground();
         showBubble();
@@ -162,9 +162,9 @@ public class OverlayService extends Service {
             }
             tones = null;
         }
-        if (offlineStt != null) {
-            offlineStt.cancel();
-            offlineStt.release();
+        if (deviceStt != null) {
+            deviceStt.cancel();
+            deviceStt.release();
         }
         if (tts != null) {
             try {
@@ -390,7 +390,7 @@ public class OverlayService extends Service {
             return;
         }
         if (listening) {
-            offlineStt.stop();
+            deviceStt.stop();
         } else {
             startListening();
         }
@@ -551,17 +551,17 @@ public class OverlayService extends Service {
         if (prefs == null || !prefs.wakeWordEnabled()) {
             return;
         }
-        if (offlineStt == null || offlineStt.isActive()) {
+        if (deviceStt == null || deviceStt.isActive()) {
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return;
         }
         wakeActive = true;
-        offlineStt.startWake(sttListener);
+        deviceStt.startWake(sttListener);
     }
 
-    private final OfflineStt.Listener sttListener = new OfflineStt.Listener() {
+    private final DeviceStt.Listener sttListener = new DeviceStt.Listener() {
         @Override
         public void onReady() {
             if (listening) {
@@ -630,7 +630,7 @@ public class OverlayService extends Service {
             lastPartial = "";
             if (!busy) {
                 setBubbleMode(BotOrbView.MODE_IDLE);
-                showPill(message == null ? "Offline speech could not start. Tap the orb and try again." : message, 4000);
+                showPill(message == null ? "Voice input could not start. Tap the orb and try again." : message, 4000);
             }
             resumeWakeSoon();
         }
@@ -655,19 +655,19 @@ public class OverlayService extends Service {
         wakeActive = false;
         listening = true;
         setBubbleMode(BotOrbView.MODE_LISTEN);
-        if (wakeWasActive || (offlineStt != null && offlineStt.isActive())) {
+        if (wakeWasActive || (deviceStt != null && deviceStt.isActive())) {
             showPill("Listening…", 0);
-            offlineStt.focusCommand();
+            deviceStt.focusCommand();
             return;
         }
-        showPill("Starting offline speech…", 0);
-        offlineStt.start(sttListener);
+        showPill("Starting voice input…", 0);
+        deviceStt.start(sttListener);
     }
 
     private void stopListeningQuiet() {
         main.removeCallbacks(resumeWake);
-        if (offlineStt != null) {
-            offlineStt.cancel();
+        if (deviceStt != null) {
+            deviceStt.cancel();
         }
         wakeActive = false;
         listening = false;

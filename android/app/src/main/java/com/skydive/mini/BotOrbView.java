@@ -65,6 +65,13 @@ public class BotOrbView extends View {
         setClickable(true);
         setFocusable(true);
         p.setAntiAlias(true);
+        // Keep a comfortable minimum touch target at any layout size.
+        int minTarget = (int) (56 * getResources().getDisplayMetrics().density + 0.5f);
+        setMinimumWidth(minTarget);
+        setMinimumHeight(minTarget);
+        if (getContentDescription() == null) {
+            setContentDescription("SkyPal \u2014 tap to talk");
+        }
     }
 
     public void setMode(int m) {
@@ -72,6 +79,16 @@ public class BotOrbView extends View {
             return;
         }
         mode = m;
+        // Announce the state to screen readers and in accessibility labels.
+        if (isClickable()) {
+            if (m == MODE_LISTEN) {
+                setContentDescription("Listening \u2014 tap to finish");
+            } else if (m == MODE_BUSY) {
+                setContentDescription("Thinking and acting");
+            } else {
+                setContentDescription("SkyPal \u2014 tap to talk");
+            }
+        }
         if (m == MODE_IDLE) {
             removeCallbacks(blinkNow);
             blink = false;

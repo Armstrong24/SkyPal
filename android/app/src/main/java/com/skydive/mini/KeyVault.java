@@ -22,7 +22,6 @@ public final class KeyVault {
     private static final String ALIAS = "skypal_api_key_vault";
     private static final String PREFIX = "v1:";
     private static final String FALLBACK_PREFIX = "f1:";
-    private static final byte[] FALLBACK_MASK = "skypal-local-key-mask".getBytes(StandardCharsets.UTF_8);
 
     private KeyVault() {
     }
@@ -61,9 +60,10 @@ public final class KeyVault {
                 return PREFIX + Base64.encodeToString(out, Base64.NO_WRAP);
             }
         } catch (Exception ignore) {
-            // Fall through to the local fallback below.
+            // Fail closed: never store a key with a reversible local mask.
+            // The user can save the key again once the Keystore works.
         }
-        return fallbackEncrypt(plain);
+        return "";
     }
 
     /** Decrypts a stored key. A legacy plain text value is returned as it is. */
@@ -76,7 +76,9 @@ public final class KeyVault {
         }
         try {
             if (stored.startsWith(FALLBACK_PREFIX)) {
-                return fallbackDecrypt(stored.substring(FALLBACK_PREFIX.length()));
+                // Legacy reversible-mask values are not trusted any more.
+                // Returning empty makes the user enter the key again.
+                return "";
             }
             byte[] all = Base64.decode(stored.substring(PREFIX.length()), Base64.NO_WRAP);
             if (all.length < 2) {
@@ -122,26 +124,4 @@ public final class KeyVault {
         return kg.generateKey();
     }
 
-    // Used only when the Android Keystore is not available. The value is still not plain text.
-    private static String fallbackEncrypt(String plain) {
-        byte[] raw = plain.getBytes(StandardCharsets.UTF_8);
-        byte[] out = new byte[raw.length];
-        for (int i = 0; i < raw.length; i++) {
-            out[i] = (byte) (raw[i] ^ FALLBACK_MASK[i % FALLBACK_MASK.length]);
-        }
-        return FALLBACK_PREFIX + Base64.encodeToString(out, Base64.NO_WRAP);
-    }
-
-    private static String fallbackDecrypt(String encoded) {
-        try {
-            byte[] raw = Base64.decode(encoded, Base64.NO_WRAP);
-            byte[] out = new byte[raw.length];
-            for (int i = 0; i < raw.length; i++) {
-                out[i] = (byte) (raw[i] ^ FALLBACK_MASK[i % FALLBACK_MASK.length]);
-            }
-            return new String(out, StandardCharsets.UTF_8);
-        } catch (Exception e) {
-            return "";
-        }
-    }
 }

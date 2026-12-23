@@ -102,7 +102,7 @@ public class ActionExecutor {
         arr.put(tool("type_text", "Type text into the text box on the current phone screen. Use it for search boxes and chat message boxes.",
                 props("text", str("The text to type"),
                         "field", str("Optional hint of the box or button to open first, for example Search or Message"),
-                        "submit", bool("Optional. true to press enter or search after typing")),
+                        "submit", bool("Optional. true to press enter/search after typing. Only use submit=true for a search box; for message or form boxes leave it false so nothing is sent by accident")),
                 "text"));
         arr.put(tool("scroll_screen", "Scroll the current phone screen up or down.",
                 props("direction", enumStr("Which way to scroll", "down", "up")), "direction"));
@@ -255,8 +255,18 @@ public class ActionExecutor {
                     }
                     return ScreenService.clickText(q);
                 }
-                case "type_text":
-                    return ScreenService.typeText(a.optString("text"), a.optString("field", ""), a.optBoolean("submit", false));
+                case "type_text": {
+                    String field = a.optString("field", "");
+                    boolean submit = a.optBoolean("submit", false);
+                    if (submit && !isSearchFieldHint(field)) {
+                        // Pressing Enter in a message/form box can send or submit it.
+                        // Only a search box may auto-submit; everywhere else the
+                        // user taps Send/Search themselves.
+                        String typed = ScreenService.typeText(a.optString("text"), field, false);
+                        return typed + " I did not press Enter because this does not look like a search box. Tap Send yourself when you are ready.";
+                    }
+                    return ScreenService.typeText(a.optString("text"), field, submit);
+                }
                 case "scroll_screen":
                     return ScreenService.scroll(a.optString("direction"));
                 case "swipe_screen":
@@ -290,7 +300,7 @@ public class ActionExecutor {
     };
 
     /** True for buttons that send, pay, order or delete. The AI must leave these for the user. */
-    private static boolean isDangerousTap(String query) {
+    static boolean isDangerousTap(String query) {
         String q = normalize(query);
         if (q.isEmpty()) {
             return false;
@@ -300,6 +310,24 @@ public class ActionExecutor {
                 if (token.equals(w)) {
                     return true;
                 }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * True only when the field hint clearly names a search box. Used to decide
+     * whether type_text may press Enter (submit=true) automatically.
+     */
+    static boolean isSearchFieldHint(String field) {
+        String f = normalize(field);
+        if (f.isEmpty()) {
+            return false;
+        }
+        for (String token : f.split(" ")) {
+            if (token.equals("search") || token.equals("find") || token.equals("lookup")
+                    || token.equals("query") || token.equals("q")) {
+                return true;
             }
         }
         return false;

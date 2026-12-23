@@ -326,7 +326,7 @@ public class Prefs {
 
     /**
      * Key for Groq Whisper speech input. Uses the separate speech key first, then the
-     * main Groq AI key when the provider is Groq. Empty means use the offline model.
+     * main Groq AI key when the provider is Groq. Empty means the device recogniser is used alone.
      */
     public String speechApiKey() {
         String k = LlmClient.cleanKey(sttApiKey());

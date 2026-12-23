@@ -168,7 +168,7 @@ public class SettingsActivity extends Activity {
                     + ". Leave the box empty to keep it.");
         } else {
             etSttKey.setHint("Paste a free Groq key for speech (gsk_...)");
-            lblSttState.setText("No speech key saved. This is optional; the offline voice model is used without it.");
+            lblSttState.setText("No speech key saved. This is optional — your phone's voice recogniser (English (India) by default) handles speech without a key.");
         }
         swTts.setChecked(prefs.ttsEnabled());
         swWake.setChecked(prefs.wakeWordEnabled());

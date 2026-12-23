@@ -46,7 +46,7 @@ public class CloudStt {
     }
 
     public boolean isAvailable() {
-        String key = prefs.sttApiKey();
+        String key = prefs.speechApiKey();
         return key != null && !key.trim().isEmpty();
     }
 
@@ -164,7 +164,7 @@ public class CloudStt {
             conn.setConnectTimeout(20000);
             conn.setReadTimeout(60000);
             String boundary = "----SkydiveBoundary" + System.currentTimeMillis();
-            conn.setRequestProperty("Authorization", "Bearer " + prefs.sttApiKey().trim());
+            conn.setRequestProperty("Authorization", "Bearer " + prefs.speechApiKey().trim());
             conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
 
             DataOutputStream out = new DataOutputStream(conn.getOutputStream());

@@ -12,8 +12,6 @@ android/signing/
 *.apk
 *.aab
 
-# Offline speech model files (download steps are in README.md)
-android/app/src/main/assets/
 
 # IDE files
 *.iml

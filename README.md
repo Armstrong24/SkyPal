@@ -2,11 +2,10 @@
 
 SkyPal is a voice copilot for Android. Tap the glass orb in the app to turn on the floating bot, then talk. SkyPal opens apps, sets alarms, sends messages, reads your screen, answers questions and runs multi-step tasks. A pearl pointer shows each tap, type, scroll and swipe on the screen.
 
-It is a native Java Android app. Voice input uses Groq Whisper when you add a free Groq key (best for all English accents) and falls back to a built-in offline model (Sherpa-ONNX streaming Zipformer + Silero VAD). The **"Hey SkyPal"** wake word works while the floating bot is on. Phone actions and screen tasks run on the phone. Your API keys are the fallback for open questions and hard tasks.
+It is a native Java Android app. Voice input uses your phone’s built-in voice recogniser in the language you pick in Settings (English (India) by default, which handles Indian English accents well), with Groq Whisper as a fallback when you add a free Groq key. The **"Hey SkyPal"** wake word works while the floating bot is on. Phone actions and screen tasks run on the phone. Your API keys are the fallback for open questions and hard tasks.
 
-- **Latest version:** 2.11 (versionCode 22)
-- **APK size:** 45,787,601 bytes (about 46 MB; arm64 phones only; the offline speech model is inside)
-- **SHA-256:** `fd63511fada872d3ad37e490d76bfa600c13bd721cb1605d1ca65e8c5551613b`
+- **Latest version:** 2.12 (versionCode 23)
+- **APK size:** see the release asset for this version (arm64 phones only; no bundled speech model, so the APK is much smaller than v2.11)
 - **Minimum Android:** 8.0 (API 26)
 - **Target Android:** 16 (API 36)
 - **Signing key:** same key as v1.x (certificate SHA-256 `b3a00d80474745d7098262eaac53f5c8bb8245a705462ffe1981b2e2546ae435`)
@@ -99,25 +98,18 @@ Notes:
 - For a free OpenAI-compatible endpoint, pick a fast model that supports tool calls, for example `nemotron-3.5-lightning-free` or `beam-contributor`. Avoid reasoning models for normal tasks; they take more time.
 - Your keys are stored only on the phone in encrypted form. SkyPal sends a key only to the provider that owns it.
 
-### 4. Voice input (Groq Whisper or offline)
+### 4. Voice input (phone recogniser, Groq Whisper fallback)
 
-SkyPal has two speech paths. It picks one by itself:
+SkyPal prefers your phone's built-in voice recogniser and falls back to Groq Whisper only when needed:
 
-- **With a Groq key: Groq Whisper.** Add a free Groq key in **Settings** under **Groq key for speech**, or use a Groq key as your AI key. SkyPal records your words on the phone, then sends a short audio clip to Groq Whisper (`whisper-large-v3-turbo`) and gets the text back. Whisper understands many English accents, including Indian, British and American, and handles real names like SkyPal. This works for the wake word and for commands. The wake word "Hey SkyPal" and your command can be in one sentence or two.
-- **With no Groq key: offline.** SkyPal uses Sherpa-ONNX on the phone:
-  - It records the microphone at 16 kHz mono PCM with the **voice recognition** audio source. It does not turn on echo cancel or noise suppress, because those cut words on many phones.
-  - It runs **Silero VAD** (voice activity detection) from Sherpa-ONNX as a noise gate. Background sound is ignored. Only real speech goes to the speech model.
-  - It transcribes with a small **streaming Zipformer** model from Sherpa-ONNX (the same reliable model as v2.5). Partial words show on screen while you talk.
-  - SkyPal waits until you finish your command. After your last word it waits about **1.1 seconds of silence** before it acts, so a short pause in the middle of a sentence does not cut you off. Tap the mic or the red Stop button to finish at once.
-  - The model is English only. It is inside the APK. Speech never goes to the internet. For better results with strong accents, add a free Groq key for Whisper.
-  - Simple Hindi-English commands in Latin letters also run on the phone, for example "WhatsApp kholo", "YouTube par cats chalao", "volume badhao", "flashlight on karo", "search karo weather" and "dhundho news". Common speech slips such as "whats app" and "you tube" are fixed for local commands.
-- **Wake word:** while the floating bot is on, say **"Hey SkyPal"** and the bot starts listening at once. If the bot is hidden as a dot, the wake word brings it back. The microphone stays ready in the background, so turn the switch off in **Settings** to save battery.
+- **Phone recogniser (default, no key needed):** Android's `SpeechRecognizer` in the language chosen in **Settings** under **Speech language** (English (India) `en-IN` by default). Free-form language model, partial words show on screen while you talk, and short silence waits (1.5 s complete / 1.0 s possible) so a command acts quickly after you finish. Tap the mic or the red Stop button to finish at once. This recogniser is tuned by your phone maker for local accents, including Indian English, and needs no downloaded model files.
+- **Groq Whisper fallback (only with your own key):** if the phone recogniser is missing or reports a network/server error, and you have saved a Groq key (the separate speech key, or a Groq AI key), SkyPal records a short clip on the phone and sends it to Groq Whisper (`whisper-large-v3-turbo`). Whisper handles many English accents and real names well. Keys are always entered by you in Settings (BYOK); no key is bundled with the app.
+- **Wake word:** while the floating bot is on, say **"Hey SkyPal"** and the bot starts listening at once. If the bot is hidden as a dot, the wake word brings it back. The microphone stays ready in the background, so turn the switch off in **Settings** to save battery. Saying the wake word and the command in one sentence also works.
+- **Simple Hindi-English commands** in Latin letters still run on the phone, for example "WhatsApp kholo", "YouTube par cats chalao", "volume badhao", "flashlight on karo", "search karo weather" and "dhundho news". Common speech slips such as "whats app" and "you tube" are fixed for local commands.
 - **Copy an earlier message:** in the chat, tap a message you sent to copy it to the clipboard. Hold that message to put the text back in the input box, then edit it and send it again.
 - **Copy a reply:** tap a bot reply to copy it.
 - **Recent commands:** tap the clock button at the top of the chat. It shows the last 20 commands with the reply and the time each one took. Tap an entry to copy the old command and put it in the input box. Tap **Clear history** to empty the list.
-- **Fast speech:** cloud speech (Groq Whisper) and the offline model run at the same time. If the cloud words are late, SkyPal acts on the phone words after about 4.5 seconds. If the offline words are empty or a number is missing, it waits up to about 6 seconds for the cloud.
-- **Fast thinking:** each AI step has a hard 12 second deadline. If the model is slower, SkyPal stops the step and tells you, so it never hangs.
-- If the Groq upload fails (no internet or limit reached), SkyPal uses the offline result for that sentence.
+- **Fast actions:** local phone commands (apps, math, timers, app search) run on the phone with no network or key. Each AI step has a hard 12 second deadline. If the model is slower, SkyPal stops the step and tells you, so it never hangs.
 
 The separate Groq speech key is optional. It is saved encrypted and hidden like the AI keys. Leave the box empty to keep the saved speech key, or type a new key to replace it.
 
@@ -170,7 +162,7 @@ In **Settings** you can set:
 
 ## Limitations
 
-- The offline speech model is small and English only. Very loud noise, a soft voice or a strong accent can cause mistakes without a Groq key. For better results with any English accent, add a free Groq key for Whisper. You can always type. The APK runs on 64-bit (arm64) phones only; almost all phones from 2017 and newer are 64-bit.
+- Speech uses your phone’s recogniser (English (India) by default) with Groq Whisper as an optional fallback when you save your own Groq key. Very loud noise or a very soft voice can still cause mistakes. You can always type. The APK runs on 64-bit (arm64) phones only; almost all phones from 2017 and newer are 64-bit.
 - Calls and SMS open the messaging app with the number and text ready. You tap send.
 - Screen control is step-by-step automation. Layouts differ per app and per phone, so some steps can fail. Games and secure screens (banking, password fields) cannot be read or tapped.
 - Free AI plans have rate limits and can change their model names. If the AI says 429, wait a minute or switch provider.
@@ -182,7 +174,7 @@ You need:
 
 - JDK 17
 - Android SDK Platform 36 and Build-Tools 36.0.0
-- Gradle 8.11.1 (the project uses Android Gradle Plugin 8.10.1 and has no Gradle wrapper)
+- Gradle 8.11.1 (the project uses Android Gradle Plugin 8.10.1 and now ships a Gradle wrapper: `./gradlew`)
 
 Steps:
 
@@ -191,33 +183,17 @@ git clone https://github.com/Armstrong24/SkyPal.git
 cd SkyPal/android
 export ANDROID_HOME=/path/to/android-sdk
 export JAVA_HOME=/path/to/jdk17
-gradle assembleRelease --no-daemon
+./gradlew assembleRelease --no-daemon
 ```
 
-The first Gradle run downloads Sherpa-ONNX from JitPack and Kotlin stdlib from Maven Central.
+The first Gradle run downloads the Android Gradle Plugin and JUnit (for the unit tests in `app/src/test`). There are no runtime dependencies and no speech model files to download.
 
-### Offline speech model files
-
-The model files are large, so they are not in git. Download them before you build:
-
-```bash
-cd android/app/src/main/assets
-mkdir -p sherpa
-curl -L -o silero_vad.onnx https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx
-curl -L -o /tmp/en20m.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile.tar.bz2
-tar xjf /tmp/en20m.tar.bz2 -C /tmp
-M=/tmp/sherpa-onnx-streaming-zipformer-en-20M-2023-02-17-mobile
-cp $M/encoder-epoch-99-avg-1.int8.onnx $M/decoder-epoch-99-avg-1.onnx $M/joiner-epoch-99-avg-1.int8.onnx $M/tokens.txt sherpa/
-```
-
-The app copies these files out of the APK on first use. The file names in `OfflineStt.java` must match.
-
-The build makes an arm64-v8a APK only, with compressed native libraries. The APK is about 46 MB because the speech model is inside. The APK is written to `android/app/build/outputs/apk/release/app-release.apk`.
+The build makes an arm64-v8a APK only, with compressed native libraries. With no bundled speech model the APK is much smaller than v2.11. The release APK is written to `android/app/build/outputs/apk/release/app-release.apk`; a debug build (`./gradlew assembleDebug`) lands in `outputs/apk/debug/` and is signed with the debug key, so install it fresh (uninstall a release-signed build first) or sign a release build with your own keystore.
 
 For the Google Play App Bundle:
 
 ```bash
-gradle bundleRelease --no-daemon
+./gradlew bundleRelease --no-daemon
 ```
 
 The AAB is written to `android/app/build/outputs/bundle/release/app-release.aab`.
@@ -249,7 +225,7 @@ Important: Android only installs an update over an old APK when both APKs use th
 ## Project layout
 
 ```
-android/                       Android app (Java; Sherpa-ONNX for offline speech)
+android/                       Android app (Java; phone voice recogniser, no bundled speech model)
   app/build.gradle             App config and signing
   app/src/main/AndroidManifest.xml
   app/src/main/java/com/skydive/mini/
@@ -257,7 +233,7 @@ android/                       Android app (Java; Sherpa-ONNX for offline speech
     OverlayService.java        Floating glass dock, animated orb, Stop/Hide, step pill, TTS
     BotOrbView.java            Animated glass orb face (idle, listening, working)
     TapPointer.java            Pearl pointer overlay: glide, ripple, swipe trail, step labels
-    OfflineStt.java            Mic, Silero VAD gate, 1.1 s end wait, wake word, Groq Whisper race, Zipformer STT
+    DeviceStt.java             Phone SpeechRecognizer (en-IN default), wake word, partial results, Groq Whisper fallback via CloudStt
     LocalAnswers.java          Unit changes, world clock, battery and storage answers
     GroqWhisper.java           Groq Whisper speech-to-text client (WAV upload)
     Brain.java                 Local fast paths, AI tool loop (12 second step deadline), task cancel
@@ -265,7 +241,7 @@ android/                       Android app (Java; Sherpa-ONNX for offline speech
     LocalCommands.java         Local command router (regex, speech-slip fixes, Hindi-English commands)
     MathEval.java              Local math evaluator
     LlmClient.java             OpenAI-compatible chat client (FreeAI, Groq, Gemini, OpenRouter; adapts fields per model)
-    CloudStt.java              Older Groq Whisper class (kept for reference, not used)
+    CloudStt.java              Groq Whisper fallback recorder used by DeviceStt when the phone recogniser cannot help
     ActionExecutor.java        Phone actions, AI tool schema, smart waits, cancel checks
     ScreenService.java         Accessibility screen control with pointer-led taps, typing, scroll and swipe
     SettingsActivity.java      Settings screen
@@ -279,7 +255,7 @@ apk-site/                      Download page deploy files (worker, manifest, ass
 
 ## How it works
 
-1. You speak or type. Speech goes through `OfflineStt`: 16 kHz mic capture, Silero VAD noise gate, and either Groq Whisper (when a Groq key is set) or streaming Zipformer transcription. Partial and final text go to the same command handler. The floating bot turns on in wake mode only when you tap the orb.
+1. You speak or type. Speech goes through `DeviceStt`: the phone's built-in recogniser in your chosen language (English (India) by default), with partial results on screen. If the recogniser is unavailable or a network/server error occurs and you saved a Groq key, `CloudStt` records a clip and transcribes it with Groq Whisper. Partial and final text go to the same command handler. The floating bot turns on in wake mode only when you tap the orb. The old `OfflineStt` (Sherpa-ONNX) engine was removed in v2.12; it remains in git history at v2.11 if a future offline mode is wanted.
 2. `Brain` runs each command on one worker thread. It first tries local fast paths: phone commands, math, time, WhatsApp by name, calculator and app search. These need no network and no key. The red Stop button cancels the run and drops queued taps.
 3. If the request needs AI, `LlmClient` calls your OpenAI-compatible provider with a short system prompt and a small tool list. Each call has a hard 12 second deadline, so a slow model never makes you wait.
 4. The AI picks tools. `ActionExecutor` runs them. The loop stops after at most 12 tool steps. Screen actions wait for the real text box or key instead of fixed sleeps, so most tasks start faster.
@@ -288,6 +264,7 @@ apk-site/                      Download page deploy files (worker, manifest, ass
 
 ## Version history
 
+- **2.12** – Speech input rebuilt. The bundled offline Sherpa-ONNX model (which needed manually downloaded files and often missed Indian English) is removed; SkyPal now listens with the phone's built-in voice recogniser in your chosen language, English (India) by default, with Groq Whisper as a fallback when you save your own free Groq key (BYOK, nothing bundled). The APK is much smaller with no model inside. Safer typing: `type_text` no longer presses Enter outside search boxes, so a message or form is never sent by accident. Saved keys now fail closed: if the Android Keystore cannot encrypt, SkyPal stores nothing instead of a reversible local mask, and old mask-decoded keys must be entered again. The orb announces Listening/Thinking states, top-bar and send buttons are larger (48dp), and the first unit tests cover wake-phrase parsing, the search-submit guard, dangerous-tap words and key masking. Same signing key for release builds; your settings stay.
 - **2.11** – Saved API keys are now encrypted with the Android Keystore and hidden. Each provider keeps its own key, model and saved model list, so adding OpenRouter or any OpenAI-compatible site no longer wipes the earlier key or models. Tap Save to store a key; the key box stays empty and shows only a masked label such as `••••abcd`. Leave the box empty to keep the saved key or type a new key to replace it. You can stack keys for Groq, Gemini, OpenRouter, FreeAI and custom OpenAI-compatible sites, switch between them in the provider list, and pick models from the saved list on the phone or refresh it from the provider. The separate Groq speech key is also encrypted and hidden. Old plain text keys are moved into the encrypted store on first start. Same signing key; your settings stay.
 - **2.10** – Fixed app search tapping the microphone instead of the search box in YouTube and other apps. The old field finder used the first loose text match, so YouTube's "Search with your voice" mic button won over the real search bar and SkyPal opened voice search. Now SkyPal scores every candidate by its label, hint, resource id and screen layout: editable boxes and wide search bars near the top win, and mic, voice, speak and listening buttons are never tapped. If a search box is not ready, SkyPal tries the search label, then the wide search bar at the top, then taps the box and types. If a voice screen is already open, it presses back and tries the search bar again. The AI prompt also tells the model to type in the Search box and never tap a mic. This works for any app. App search uses the phone code, not the AI, so the model is not the cause; `subq-savant-1.4` reasons before it answers and is slower for chat, so use `auto/coding:free` or another fast model for quick questions. Same signing key; your settings stay.
 - **2.9** – Fresh glass UI and a new animated glass orb bot. A pearl tap pointer now floats over other apps, so you can see every tap, type, scroll and swipe. It glides to the target, ripples on a tap, follows a swipe with a glowing trail, and shows a short label such as "Tap Search", "Typing iPhone 16" or "Opening WhatsApp". The floating orb's pill shows the same step. The red Stop button now cancels the running task, drops queued taps and hides the pointer. Faster: app search and typing wait for the right app window first, then start as soon as the text box or Search button is ready. Calculator keys run without fixed gaps, and screen work no longer blocks the main thread. The main screen, Settings and floating dock have a cleaner glass look, with quick example chips. The pearl pointer takes the idea of a visible cursor from Freedive on Android (seen in Levi's X post); the pointer is SkyPal's own code, with no Freedive code copied. Ideas from Skydive for iOS (Apache-2.0, no code copied): glass orb states for idle, listening and working, live step feedback, a cancel gate, and showing each step before it runs. Same signing key; your settings stay.
